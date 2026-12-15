@@ -1,3 +1,4 @@
+import { ticketingPreview } from "./preview";
 import {
   createClient,
   type Client,
@@ -9,6 +10,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Event, TicketType, Order, Ticket } from "./types";
+import { discounted, earlyBirdActive } from "./types";
 
 let connection: Client | undefined;
 let initialized: Promise<void> | undefined;
@@ -16,6 +18,10 @@ const context = new AsyncLocalStorage<Transaction>();
 let writeQueue: Promise<void> = Promise.resolve();
 function client() {
   if (connection) return connection;
+  if (ticketingPreview) {
+    connection = createClient({ url: "file:/tmp/cavic-preview.sqlite", intMode: "number" });
+    return connection;
+  }
   const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL;
   if (
     process.env.NODE_ENV === "production" &&
@@ -50,24 +56,44 @@ async function ready() {
         "write",
       )
       .then(async () => {
-        const columns = await client().execute("PRAGMA table_info(events)");
-        if (!columns.rows.some((row) => row.name === "ends_at")) {
-          try {
-            await client().execute(
-              "ALTER TABLE events ADD COLUMN ends_at TEXT NOT NULL DEFAULT ''",
-            );
-          } catch (error) {
-            const updated = await client().execute("PRAGMA table_info(events)");
-            if (!updated.rows.some((row) => row.name === "ends_at"))
-              throw error;
-          }
-        }
+        for (const [table, column, definition] of COLUMNS)
+          await addColumn(table, column, definition);
       })
       .catch((error) => {
         initialized = undefined;
         throw error;
       });
   await initialized;
+}
+/**
+ * Columns added after the first release; applied once to older databases.
+ * Only tables the earlier code writes with named columns get new columns, so a
+ * preview deployment sharing the database cannot break the live site. Day-pass
+ * dates live in their own ticket_days table for the same reason.
+ */
+const COLUMNS: [string, string, string][] = [
+  ["events", "ends_at", "TEXT NOT NULL DEFAULT ''"],
+  ["events", "early_bird_until", "TEXT NOT NULL DEFAULT ''"],
+  ["events", "early_bird_percent", "INTEGER NOT NULL DEFAULT 0"],
+  ["orders", "source", "TEXT NOT NULL DEFAULT 'online'"],
+  ["orders", "promo_code", "TEXT NOT NULL DEFAULT ''"],
+  ["orders", "discount", "INTEGER NOT NULL DEFAULT 0"],
+  ["orders", "note", "TEXT NOT NULL DEFAULT ''"],
+];
+async function addColumn(table: string, column: string, definition: string) {
+  const has = async () =>
+    (await client().execute(`PRAGMA table_info(${table})`)).rows.some(
+      (row) => row.name === column,
+    );
+  if (await has()) return;
+  try {
+    await client().execute(
+      `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`,
+    );
+  } catch (error) {
+    // Another instance may have added it at the same moment.
+    if (!(await has())) throw error;
+  }
 }
 const SCHEMA = `    CREATE TABLE IF NOT EXISTS events (
       id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
@@ -92,6 +118,23 @@ const SCHEMA = `    CREATE TABLE IF NOT EXISTS events (
       id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), event_id TEXT NOT NULL REFERENCES events(id),
       ordinal INTEGER NOT NULL, checked_in_at INTEGER, voided INTEGER NOT NULL DEFAULT 0,
       UNIQUE(order_id, ordinal)
+    );
+    CREATE TABLE IF NOT EXISTS ticket_days (
+      ticket_type_id TEXT PRIMARY KEY REFERENCES ticket_types(id), valid_on TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), code TEXT NOT NULL,
+      percent INTEGER NOT NULL CHECK(percent BETWEEN 1 AND 90), max_uses INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL,
+      UNIQUE(event_id, code)
+    );
+    CREATE TABLE IF NOT EXISTS staff (
+      id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('admin','manager','door')), password_hash TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, session_version INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS orders_inventory ON orders(ticket_type_id,status,expires_at);
@@ -161,6 +204,7 @@ export async function atomic<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 export async function seed() {
+  await seed2027();
   if (await db().prepare("SELECT id FROM events WHERE id='cavic-2026'").get())
     return;
   await atomic(async () => {
@@ -195,7 +239,9 @@ export async function seed() {
       );
     // Event details and prices match the existing public Cavic 2026 listing.
     await db()
-      .prepare("INSERT INTO ticket_types VALUES (?,?,?,?,?,?,?)")
+      .prepare(
+        "INSERT INTO ticket_types (id,event_id,name,description,price,capacity,active) VALUES (?,?,?,?,?,?,?)",
+      )
       .run(
         "cavic-general",
         "cavic-2026",
@@ -207,10 +253,72 @@ export async function seed() {
       );
   });
 }
+/**
+ * Cavic 2027 starts as a private draft with the agreed passes and prices.
+ * Organisers review it in the dashboard and publish when sales should open.
+ */
+async function seed2027() {
+  if (await db().prepare("SELECT id FROM events WHERE id='cavic-2027'").get())
+    return;
+  await atomic(async () => {
+    if (await db().prepare("SELECT id FROM events WHERE id='cavic-2027'").get())
+      return;
+    await db()
+      .prepare(
+        "INSERT INTO events (id,slug,name,description,venue,city,starts_at,ends_at,status,is_sample,capacity,category,fields,early_bird_until,early_bird_percent) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        "cavic-2027",
+        "cavicfestival2027",
+        "Cavic Festival of Creativity & Technology 2027",
+        "Realms Reimagined. Three days of immersive installations, exhibitions, performances, talks and films in Abuja, 4–6 November 2027.",
+        "No. 30 Agadez Crescent, Wuse 2",
+        "Abuja, Nigeria",
+        "2027-11-04T09:00:00.000Z",
+        "2027-11-06T18:30:00.000Z",
+        "draft",
+        0,
+        1410,
+        "Creativity & technology",
+        JSON.stringify([
+          { id: "phone", label: "Phone number", type: "text", required: false, options: [] },
+        ]),
+        "2027-08-31T22:59:59.000Z",
+        20,
+      );
+    const days = [
+      ["2027-11-04", "Thu 4 Nov"],
+      ["2027-11-05", "Fri 5 Nov"],
+      ["2027-11-06", "Sat 6 Nov"],
+    ];
+    const insert = db().prepare(
+      "INSERT INTO ticket_types (id,event_id,name,description,price,capacity,active) VALUES (?,?,?,?,?,?,?)",
+    );
+    const day = db().prepare("INSERT INTO ticket_days (ticket_type_id,valid_on) VALUES (?,?)");
+    for (const [date, label] of days) {
+      await insert.run(
+        `cavic-2027-day-${date}`, "cavic-2027", `Day pass · ${label}`,
+        "Entry for one festival day.", 1000000, 300, 1,
+      );
+      await day.run(`cavic-2027-day-${date}`, date);
+    }
+    for (const [date, label] of days) {
+      await insert.run(
+        `cavic-2027-student-${date}`, "cavic-2027", `Student day pass · ${label}`,
+        "Entry for one festival day. Bring a valid student ID.", 500000, 150, 1,
+      );
+      await day.run(`cavic-2027-student-${date}`, date);
+    }
+    await insert.run(
+      "cavic-2027-vip", "cavic-2027", "VIP festival pass",
+      "All three days, with priority entry.", 3000000, 60, 1,
+    );
+  });
+}
 export async function ticketTypes(eventId: string): Promise<TicketType[]> {
   const totals = await db()
     .prepare(
-      `SELECT e.capacity, COALESCE(SUM(CASE WHEN o.status IN ('paid','review') OR (o.status='pending' AND o.expires_at>?) THEN o.quantity ELSE 0 END),0) AS allocated FROM events e LEFT JOIN orders o ON o.event_id=e.id WHERE e.id=? GROUP BY e.id`,
+      `SELECT e.capacity, e.early_bird_until, e.early_bird_percent, COALESCE(SUM(CASE WHEN o.status IN ('paid','review') OR (o.status='pending' AND o.expires_at>?) THEN o.quantity ELSE 0 END),0) AS allocated FROM events e LEFT JOIN orders o ON o.event_id=e.id WHERE e.id=? GROUP BY e.id`,
     )
     .get(Date.now(), eventId);
   const eventAvailable = Math.max(
@@ -220,14 +328,21 @@ export async function ticketTypes(eventId: string): Promise<TicketType[]> {
   return (
     (await db()
       .prepare(
-        `SELECT t.*,
+        `SELECT t.*, COALESCE(d.valid_on,'') AS valid_on,
     COALESCE((SELECT SUM(quantity) FROM orders o WHERE o.ticket_type_id=t.id AND o.status IN ('paid','review')),0) AS sold,
     COALESCE((SELECT SUM(quantity) FROM orders o WHERE o.ticket_type_id=t.id AND o.status='pending' AND o.expires_at>?),0) AS reserved
-    FROM ticket_types t WHERE event_id=? ORDER BY rowid`,
+    FROM ticket_types t LEFT JOIN ticket_days d ON d.ticket_type_id=t.id
+    WHERE t.event_id=? ORDER BY COALESCE(d.valid_on,'')='', d.valid_on, t.rowid`,
       )
       .all(Date.now(), eventId)) as unknown as TicketType[]
   ).map((t) => ({
     ...t,
+    current_price: earlyBirdActive({
+      early_bird_until: String(totals?.early_bird_until || ""),
+      early_bird_percent: Number(totals?.early_bird_percent || 0),
+    })
+      ? discounted(t.price, Number(totals?.early_bird_percent))
+      : t.price,
     available: Math.max(
       0,
       Math.min(eventAvailable, t.capacity - t.sold - t.reserved),
@@ -237,7 +352,7 @@ export async function ticketTypes(eventId: string): Promise<TicketType[]> {
 export async function events(): Promise<Event[]> {
   await seed();
   const rows = (await db()
-    .prepare("SELECT * FROM events ORDER BY rowid DESC")
+    .prepare("SELECT * FROM events ORDER BY starts_at DESC, rowid DESC")
     .all()) as unknown as (Omit<Event, "fields" | "tickets"> & {
     fields: string;
   })[];
@@ -290,5 +405,10 @@ export async function rateLimit(key: string, max: number, windowMs: number) {
       )
       .run(key, 1, now + windowMs);
   });
+}
+export async function audit(actor: string, action: string, details: object) {
+  await db()
+    .prepare("INSERT INTO audit_log (id,at,actor,action,details) VALUES (?,?,?,?,?)")
+    .run(randomUUID(), Date.now(), actor, action, JSON.stringify(details));
 }
 export { randomUUID };

@@ -18,23 +18,41 @@ import {
   Search,
   Settings2,
   Ticket,
+  Percent,
   Trash2,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
 import type { DashboardData } from "@/lib/ticketing/admin";
-import type { Event, FormField } from "@/lib/ticketing/types";
-import { eventDate, money } from "@/lib/ticketing/types";
+import type { Event, FormField, Role } from "@/lib/ticketing/types";
+import { dayLabel, eventDate, money } from "@/lib/ticketing/types";
 import { Brand } from "./brand";
 
-type View = "overview" | "events" | "forms" | "orders" | "checkin" | "settings";
-const navigation: { id: View; label: string; icon: typeof Ticket }[] = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "events", label: "Events & tickets", icon: CalendarDays },
-  { id: "forms", label: "Registration forms", icon: FileText },
-  { id: "orders", label: "Orders & attendees", icon: Users },
-  { id: "checkin", label: "Check-in", icon: QrCode },
-  { id: "settings", label: "Setup", icon: Settings2 },
+type View =
+  | "overview"
+  | "events"
+  | "forms"
+  | "orders"
+  | "promos"
+  | "checkin"
+  | "team"
+  | "settings";
+// Who sees what: door staff scan tickets; managers run orders, guests and codes; admins do everything.
+const navigation: {
+  id: View;
+  label: string;
+  icon: typeof Ticket;
+  roles: Role[];
+}[] = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard, roles: ["admin", "manager"] },
+  { id: "events", label: "Events & tickets", icon: CalendarDays, roles: ["admin"] },
+  { id: "forms", label: "Registration forms", icon: FileText, roles: ["admin"] },
+  { id: "orders", label: "Orders & attendees", icon: Users, roles: ["admin", "manager"] },
+  { id: "promos", label: "Promo codes", icon: Percent, roles: ["admin", "manager"] },
+  { id: "checkin", label: "Check-in", icon: QrCode, roles: ["admin", "manager", "door"] },
+  { id: "team", label: "Team", icon: UserCog, roles: ["admin"] },
+  { id: "settings", label: "Setup", icon: Settings2, roles: ["admin"] },
 ];
 async function api(body?: object): Promise<any> {
   const response = await fetch(
@@ -53,7 +71,15 @@ async function api(body?: object): Promise<any> {
 }
 export function Dashboard({ initial }: { initial: DashboardData }) {
   const [data, setData] = useState(initial);
-  const [view, setView] = useState<View>("overview");
+  const role = data.me.role;
+  const nav = navigation.filter((n) => n.roles.includes(role));
+  const [view, setView] = useState<View>(role === "door" ? "checkin" : "overview");
+  const initials = data.me.name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
   const [editor, setEditor] = useState<Event | "new" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -73,16 +99,35 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [pending, setPending] = useState("");
-  async function orderAction(action: string, id: string) {
+  async function orderAction(action: string, id: string, extra: object = {}) {
+    if (
+      action === "refund_order" &&
+      !window.confirm(
+        "Refund this order in full through Paystack? Its tickets stop working immediately.",
+      )
+    )
+      return;
+    let reason = "";
+    if (action === "cancel_order") {
+      const answer = window.prompt(
+        "Cancel these tickets without a Paystack refund? Add a short reason (for example, refunded by bank transfer).",
+      );
+      if (answer === null) return;
+      reason = answer;
+    }
     setPending(id);
     setError("");
     try {
-      await api({ action, id });
+      await api({ action, id, reason, ...extra });
       await refresh();
       setNotice(
-        action === "verify_order"
-          ? "Payment status refreshed."
-          : "Delivery checked. See the email status for the result.",
+        {
+          verify_order: "Payment status refreshed.",
+          resend_email: "Delivery checked. See the email status for the result.",
+          refund_order:
+            "Refund sent to Paystack. The tickets are cancelled; the buyer usually receives the money within a few working days.",
+          cancel_order: "Tickets cancelled.",
+        }[action] || "Done.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed.");
@@ -95,7 +140,8 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
       `${o.name} ${o.email} ${o.reference}`
         .toLowerCase()
         .includes(search.toLowerCase()) &&
-      (status === "all" || o.status === status),
+      (status === "all" ||
+        (status === "complimentary" ? o.source === "comp" : o.status === status)),
   );
   return (
     <div className="cavic-ticketing dashboard-shell">
@@ -109,7 +155,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
         </div>
         <span className="sidebar-label">WORKSPACE</span>
         <nav aria-label="Dashboard">
-          {navigation.map((item) => (
+          {nav.map((item) => (
             <button
               key={item.id}
               className={view === item.id ? "active" : ""}
@@ -137,18 +183,26 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
         <header className="dashboard-topbar">
           <span>
             WORKSPACE <ChevronRight size={12} />{" "}
-            {navigation.find((n) => n.id === view)?.label}
+            {nav.find((n) => n.id === view)?.label}
           </span>
           <div>
             <span
               className={`mode-pill ${data.setup.payments ? "" : "unconfigured"}`}
             >
-              {data.setup.payments ? "LIVE PAYMENTS" : "PAYMENTS NEED SETUP"}
+              {data.setup.preview ? "PREVIEW" : data.setup.payments ? "LIVE PAYMENTS" : "PAYMENTS NEED SETUP"}
             </span>
-            <span className="admin-avatar">CA</span>
+            <span className="admin-avatar" title={`${data.me.name} · ${role}`}>
+              {initials || "CA"}
+            </span>
           </div>
         </header>
         <div className="dashboard-main">
+          {data.setup.preview && (
+            <p className="notice">
+              Preview only. Use sample details. Changes may reset at any time.
+              Payments, refunds and ticket emails are disabled.
+            </p>
+          )}
           {notice && (
             <div role="status" className="notice success">
               {notice}
@@ -193,6 +247,8 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                         forms: "Registration forms.",
                         orders: "Orders & attendees.",
                         checkin: "Festival check-in.",
+                        promos: "Promo codes.",
+                        team: "Your team.",
                         settings: "Payment & delivery setup.",
                       }[view]
                     }
@@ -210,13 +266,17 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                           "Track purchases, registration answers, and ticket delivery.",
                         checkin:
                           "Scan a ticket. Check it once. Welcome guests to the festival.",
+                        promos:
+                          "Discount codes for partners, press and campaigns. Applied on top of early-bird prices.",
+                        team:
+                          "Give each person their own sign-in, with only the access they need.",
                         settings:
                           "Connect the essentials to accept payments and deliver tickets.",
                       }[view]
                     }
                   </p>
                 </div>
-                {["overview", "events"].includes(view) && (
+                {role === "admin" && ["overview", "events"].includes(view) && (
                   <button
                     className="button"
                     onClick={() => {
@@ -241,7 +301,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                     <Stat
                       label="TICKETS SOLD"
                       value={String(data.stats.tickets)}
-                      caption="A spot saved for every ticket"
+                      caption={`Plus ${data.stats.comps} complimentary`}
                       icon={Ticket}
                     />
                     <Stat
@@ -418,6 +478,15 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                 </>
               )}
               {view === "orders" && (
+                <CompForm
+                  events={data.events}
+                  onDone={async (message) => {
+                    await refresh();
+                    setNotice(message);
+                  }}
+                />
+              )}
+              {view === "orders" && (
                 <section className="panel">
                   <div className="orders-toolbar">
                     <label className="search-field">
@@ -435,7 +504,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                       onChange={(e) => setStatus(e.target.value)}
                     >
                       <option value="all">All statuses</option>
-                      {["paid", "pending", "failed", "review", "reversed"].map(
+                      {["paid", "pending", "failed", "review", "reversed", "complimentary"].map(
                         (s) => (
                           <option key={s}>{s}</option>
                         ),
@@ -503,8 +572,27 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                                 <td>
                                   {o.quantity}
                                   <small>{snapshot.ticketName}</small>
+                                  {snapshot.validOn && (
+                                    <small>{dayLabel(snapshot.validOn)}</small>
+                                  )}
                                 </td>
-                                <td>{money(o.amount)}</td>
+                                <td>
+                                  {o.source === "comp" ? (
+                                    <>
+                                      Complimentary
+                                      {o.note && <small>{o.note}</small>}
+                                    </>
+                                  ) : (
+                                    <>
+                                      {money(o.amount)}
+                                      {o.promo_code && (
+                                        <small>
+                                          {o.promo_code} −{money(o.discount)}
+                                        </small>
+                                      )}
+                                    </>
+                                  )}
+                                </td>
                                 <td>
                                   <Status value={o.status} />
                                   {o.status === "pending" &&
@@ -527,16 +615,38 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                                     <a href={o.url} target="_blank">
                                       View order ↗
                                     </a>
-                                    <button
-                                      disabled={
-                                        pending === o.id || !data.setup.payments
-                                      }
-                                      onClick={() =>
-                                        orderAction("verify_order", o.id)
-                                      }
-                                    >
-                                      Verify payment
-                                    </button>
+                                    {o.source !== "comp" && (
+                                      <button
+                                        disabled={
+                                          pending === o.id || !data.setup.payments
+                                        }
+                                        onClick={() =>
+                                          orderAction("verify_order", o.id)
+                                        }
+                                      >
+                                        Verify payment
+                                      </button>
+                                    )}
+                                    {role === "admin" &&
+                                      ["paid", "review"].includes(o.status) &&
+                                      o.source !== "comp" && (
+                                        <button
+                                          disabled={pending === o.id || !data.setup.payments}
+                                          onClick={() => orderAction("refund_order", o.id)}
+                                        >
+                                          Refund
+                                        </button>
+                                      )}
+                                    {role === "admin" &&
+                                      ["paid", "review"].includes(o.status) && (
+                                        <button
+                                          disabled={pending === o.id}
+                                          onClick={() => orderAction("cancel_order", o.id)}
+                                        >
+                                          Cancel tickets
+                                        </button>
+                                      )}
+                                    {o.note && o.source !== "comp" && <small>{o.note}</small>}
                                     {o.status === "paid" && (
                                       <button
                                         disabled={
@@ -565,6 +675,25 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                     orders. CSV includes all orders.
                   </div>
                 </section>
+              )}
+              {view === "promos" && (
+                <PromoCodes
+                  events={data.events}
+                  promos={data.promos}
+                  onSaved={async (message) => {
+                    await refresh();
+                    setNotice(message);
+                  }}
+                />
+              )}
+              {view === "team" && (
+                <Team
+                  staff={data.staff}
+                  onSaved={async (message) => {
+                    await refresh();
+                    setNotice(message);
+                  }}
+                />
               )}
               {view === "checkin" && (
                 <CheckIn events={data.events} onSuccess={refresh} />
@@ -755,7 +884,12 @@ type EditorTicket = {
   price: number;
   capacity: number;
   active: boolean;
+  valid_on: string;
 };
+const watInput = (iso: string) =>
+  iso
+    ? new Date(new Date(iso).getTime() + 3600000).toISOString().slice(0, 16)
+    : "";
 function EventEditor({
   event,
   initialTab,
@@ -779,6 +913,7 @@ function EventEditor({
         price: 0,
         capacity: 200,
         active: true,
+        valid_on: "",
       },
     ],
   );
@@ -818,6 +953,10 @@ function EventEditor({
             ? `${values.get("ends_at")}:00+01:00`
             : "",
           capacity: Number(values.get("capacity")),
+          early_bird_until: values.get("early_bird_until")
+            ? `${values.get("early_bird_until")}:00+01:00`
+            : "",
+          early_bird_percent: Number(values.get("early_bird_percent") || 0),
           status: values.get("status"),
           is_sample: values.get("is_sample") === "on",
           fields,
@@ -989,6 +1128,31 @@ function EventEditor({
             </div>
           </section>
           <section className="panel editor-panel">
+            <h2>Early-bird pricing</h2>
+            <div className="editor-grid">
+              <label className="field">
+                Discount (%)
+                <input
+                  type="number"
+                  name="early_bird_percent"
+                  min={0}
+                  max={90}
+                  defaultValue={event?.early_bird_percent || 0}
+                />
+                <small>Taken off every ticket price. 0 turns it off.</small>
+              </label>
+              <label className="field">
+                Ends (WAT)
+                <input
+                  type="datetime-local"
+                  name="early_bird_until"
+                  defaultValue={watInput(event?.early_bird_until || "")}
+                />
+                <small>Full prices apply automatically after this.</small>
+              </label>
+            </div>
+          </section>
+          <section className="panel editor-panel">
             <h2>Publishing</h2>
             <label className="field">
               Visibility
@@ -1023,7 +1187,7 @@ function EventEditor({
             <button
               className="button secondary small"
               type="button"
-              disabled={tickets.length >= 10}
+              disabled={tickets.length >= 20}
               onClick={() =>
                 setTickets((old) => [
                   ...old,
@@ -1033,6 +1197,7 @@ function EventEditor({
                     price: 0,
                     capacity: 200,
                     active: true,
+                    valid_on: "",
                   },
                 ])
               }
@@ -1087,6 +1252,15 @@ function EventEditor({
                       patchTicket(i, { capacity: Number(e.target.value) })
                     }
                   />
+                </label>
+                <label className="field">
+                  Valid on (day pass)
+                  <input
+                    type="date"
+                    value={ticket.valid_on || ""}
+                    onChange={(e) => patchTicket(i, { valid_on: e.target.value })}
+                  />
+                  <small>Leave empty for a pass that works every day.</small>
                 </label>
               </div>
               <button
@@ -1427,5 +1601,423 @@ function CheckIn({
         </div>
       </section>
     </div>
+  );
+}
+
+function CompForm({
+  events,
+  onDone,
+}: {
+  events: Event[];
+  onDone: (message: string) => Promise<void>;
+}) {
+  const usable = events.filter((e) => e.status !== "archived");
+  const [open, setOpen] = useState(false);
+  const [eventId, setEventId] = useState(usable[0]?.id || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const event = usable.find((e) => e.id === eventId);
+  if (!usable.length) return null;
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const v = new FormData(e.currentTarget);
+    try {
+      await api({
+        action: "create_comp",
+        comp: {
+          eventId,
+          ticketTypeId: v.get("ticketTypeId"),
+          quantity: Number(v.get("quantity")),
+          name: v.get("name"),
+          email: v.get("email"),
+          note: v.get("note") || "",
+        },
+      });
+      setOpen(false);
+      await onDone("Guest tickets issued and emailed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not issue tickets.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <h2>Guest tickets</h2>
+          <p className="muted">
+            Free tickets for partners, press and speakers. They use capacity
+            but are not counted as sales.
+          </p>
+        </div>
+        <button className="button secondary small" type="button" onClick={() => setOpen(!open)}>
+          {open ? <X size={15} /> : <Plus size={15} />}
+          {open ? "Close" : "Add guest tickets"}
+        </button>
+      </div>
+      {open && (
+        <form onSubmit={submit}>
+          <div className="editor-grid">
+            <label className="field">
+              Event
+              <select value={eventId} onChange={(e) => setEventId(e.target.value)}>
+                {usable.map((e) => (
+                  <option key={e.id} value={e.id}>{e.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Ticket
+              <select name="ticketTypeId" required>
+                {event?.tickets
+                  .filter((t) => t.active)
+                  .map((t) => (
+                    <option key={t.id} value={t.id} disabled={!t.available}>
+                      {t.name} ({t.available} left)
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="field">
+              Guest name
+              <input name="name" required minLength={2} maxLength={100} />
+            </label>
+            <label className="field">
+              Guest email
+              <input name="email" type="email" required maxLength={200} />
+              <small>Tickets are emailed here.</small>
+            </label>
+            <label className="field">
+              Number of tickets
+              <input name="quantity" type="number" min={1} max={50} defaultValue={1} required />
+            </label>
+            <label className="field">
+              Note (optional)
+              <input name="note" maxLength={300} placeholder="e.g. Daily Trust press" />
+            </label>
+          </div>
+          {error && <p role="alert" className="notice error">{error}</p>}
+          <button className="button" disabled={busy}>
+            {busy ? "Issuing…" : "Issue tickets"} <Check size={16} />
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+function PromoCodes({
+  events,
+  promos,
+  onSaved,
+}: {
+  events: Event[];
+  promos: DashboardData["promos"];
+  onSaved: (message: string) => Promise<void>;
+}) {
+  const [eventId, setEventId] = useState(events[0]?.id || "");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const eventName = (id: string) => events.find((e) => e.id === id)?.name || id;
+  async function save(promo: object, message: string, key: string) {
+    setBusy(key);
+    setError("");
+    try {
+      await api({ action: "save_promo", promo });
+      await onSaved(message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the code.");
+    } finally {
+      setBusy("");
+    }
+  }
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>New code</h2>
+          <Percent size={19} />
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = new FormData(e.currentTarget);
+            const form = e.currentTarget;
+            save(
+              {
+                eventId,
+                code: v.get("code"),
+                percent: Number(v.get("percent")),
+                max_uses: Number(v.get("max_uses") || 0),
+                expires_at: v.get("expires_at") ? `${v.get("expires_at")}:00+01:00` : "",
+                active: true,
+              },
+              "Promo code created.",
+              "new",
+            ).then(() => form.reset());
+          }}
+        >
+          <div className="editor-grid">
+            <label className="field">
+              Event
+              <select value={eventId} onChange={(e) => setEventId(e.target.value)}>
+                {events.map((e) => (
+                  <option key={e.id} value={e.id}>{e.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Code
+              <input name="code" required minLength={3} maxLength={40} pattern="[A-Za-z0-9_-]+" placeholder="PRESS2027" />
+            </label>
+            <label className="field">
+              Discount (%)
+              <input name="percent" type="number" min={1} max={90} defaultValue={10} required />
+            </label>
+            <label className="field">
+              Maximum uses
+              <input name="max_uses" type="number" min={0} defaultValue={0} />
+              <small>0 means no limit. Each order counts as one use.</small>
+            </label>
+            <label className="field">
+              Expires (WAT, optional)
+              <input name="expires_at" type="datetime-local" />
+            </label>
+          </div>
+          {error && <p role="alert" className="notice error">{error}</p>}
+          <button className="button" disabled={busy === "new"}>
+            {busy === "new" ? "Saving…" : "Create code"} <Check size={16} />
+          </button>
+        </form>
+      </section>
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>
+            All codes <span className="count-badge">{promos.length}</span>
+          </h2>
+        </div>
+        {!promos.length ? (
+          <Empty icon={Percent} title="No promo codes yet." text="Codes you create appear here with how often they’ve been used." />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Discount</th>
+                  <th>Used</th>
+                  <th>Expires</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {promos.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <strong>{p.code}</strong>
+                      <small>{eventName(p.event_id)}</small>
+                    </td>
+                    <td>{p.percent}%</td>
+                    <td>
+                      {p.used}
+                      {p.max_uses ? ` of ${p.max_uses}` : ""}
+                    </td>
+                    <td>{p.expires_at ? eventDate(p.expires_at) : "Never"}</td>
+                    <td>
+                      <Status value={p.active ? "published" : "archived"} />
+                    </td>
+                    <td>
+                      <div className="order-actions">
+                        <button
+                          disabled={busy === p.id}
+                          onClick={() =>
+                            save(
+                              {
+                                id: p.id,
+                                eventId: p.event_id,
+                                code: p.code,
+                                percent: p.percent,
+                                max_uses: p.max_uses,
+                                expires_at: p.expires_at,
+                                active: !p.active,
+                              },
+                              p.active ? "Code switched off." : "Code switched on.",
+                              p.id,
+                            )
+                          }
+                        >
+                          {p.active ? "Switch off" : "Switch on"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+const roleText: Record<Role, string> = {
+  admin: "Admin: everything, including events, refunds and the team",
+  manager: "Manager: orders, guest tickets, promo codes and check-in",
+  door: "Door: ticket scanning only",
+};
+function Team({
+  staff,
+  onSaved,
+}: {
+  staff: DashboardData["staff"];
+  onSaved: (message: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  async function save(member: object, message: string, key: string) {
+    setBusy(key);
+    setError("");
+    try {
+      await api({ action: "save_staff", staff: member });
+      await onSaved(message);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save.");
+      return false;
+    } finally {
+      setBusy("");
+    }
+  }
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Add a person</h2>
+          <UserCog size={19} />
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const v = new FormData(form);
+            save(
+              {
+                name: v.get("name"),
+                email: v.get("email"),
+                role: v.get("role"),
+                password: v.get("password"),
+                active: true,
+              },
+              "Account created. Share the password with them privately.",
+              "new",
+            ).then((ok) => ok && form.reset());
+          }}
+        >
+          <div className="editor-grid">
+            <label className="field">
+              Name
+              <input name="name" required minLength={2} maxLength={100} />
+            </label>
+            <label className="field">
+              Email
+              <input name="email" type="email" required maxLength={200} />
+            </label>
+            <label className="field">
+              Access
+              <select name="role" defaultValue="door">
+                {(["door", "manager", "admin"] as Role[]).map((r) => (
+                  <option key={r} value={r}>{roleText[r]}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Starting password
+              <input name="password" type="text" required minLength={12} maxLength={256} autoComplete="off" />
+              <small>At least 12 characters.</small>
+            </label>
+          </div>
+          {error && <p role="alert" className="notice error">{error}</p>}
+          <button className="button" disabled={busy === "new"}>
+            {busy === "new" ? "Saving…" : "Create account"} <Check size={16} />
+          </button>
+        </form>
+      </section>
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>
+            Team <span className="count-badge">{staff.length}</span>
+          </h2>
+          <span className="muted">The festival owner account is set in Vercel and always has full access.</span>
+        </div>
+        {!staff.length ? (
+          <Empty icon={UserCog} title="Just you so far." text="Add door volunteers and managers so everyone signs in with their own account." />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Person</th>
+                  <th>Access</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {staff.map((s) => (
+                  <tr key={s.id}>
+                    <td>
+                      <strong>{s.name}</strong>
+                      <small>{s.email}</small>
+                    </td>
+                    <td>
+                      <select
+                        aria-label={`Access for ${s.name}`}
+                        value={s.role}
+                        disabled={busy === s.id}
+                        onChange={(e) =>
+                          save({ ...s, active: Boolean(s.active), role: e.target.value, password: "" }, "Access updated.", s.id)
+                        }
+                      >
+                        {(["door", "manager", "admin"] as Role[]).map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <Status value={s.active ? "published" : "archived"} />
+                    </td>
+                    <td>
+                      <div className="order-actions">
+                        <button
+                          disabled={busy === s.id}
+                          onClick={() =>
+                            save({ ...s, active: !s.active, password: "" }, s.active ? "Account switched off." : "Account switched on.", s.id)
+                          }
+                        >
+                          {s.active ? "Switch off" : "Switch on"}
+                        </button>
+                        <button
+                          disabled={busy === s.id}
+                          onClick={() => {
+                            const password = window.prompt(`New password for ${s.name} (at least 12 characters):`);
+                            if (password)
+                              save({ ...s, active: Boolean(s.active), password }, "Password changed. They’ll need to sign in again.", s.id);
+                          }}
+                        >
+                          Reset password
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
   );
 }

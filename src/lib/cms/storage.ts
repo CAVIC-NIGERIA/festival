@@ -1,3 +1,4 @@
+import { ticketingPreview } from "@/lib/ticketing/preview";
 import { del, get, list, put, BlobPreconditionFailedError } from "@vercel/blob";
 import type { Transaction } from "@libsql/client";
 import { randomUUID } from "node:crypto";
@@ -25,6 +26,7 @@ function blobToken() {
 }
 
 export function storageMode() {
+    if (ticketingPreview) return "disabled";
     if (process.env.NODE_ENV !== "development" && blobToken()) return "blob";
     if (!process.env.VERCEL && (process.env.NODE_ENV === "development" || process.env.CMS_LOCAL_STORAGE === "1")) return "local";
     return "disabled";

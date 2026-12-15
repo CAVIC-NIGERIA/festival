@@ -1,5 +1,5 @@
 import { db } from "@/lib/ticketing/db";
-import { failure, requireAdmin } from "@/lib/ticketing/http";
+import { failure, requireRole } from "@/lib/ticketing/http";
 export const runtime = "nodejs";
 export function csvCell(value: unknown) {
   let text = String(value ?? "");
@@ -8,14 +8,14 @@ export function csvCell(value: unknown) {
 }
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireRole("manager");
     const rows = await db()
       .prepare(
-        "SELECT reference,name,email,quantity,amount,currency,status,answers,created_at FROM orders ORDER BY created_at DESC",
+        "SELECT reference,name,email,quantity,amount,currency,status,source,promo_code,discount,json_extract(snapshot,'$.ticketName'),answers,note,datetime(created_at/1000,'unixepoch') FROM orders ORDER BY created_at DESC",
       )
       .all();
     const csv = [
-      "Reference,Name,Email,Quantity,Amount (kobo),Currency,Status,Form answers,Created at",
+      "Reference,Name,Email,Quantity,Amount (kobo),Currency,Status,Type,Promo code,Discount (kobo),Ticket,Form answers,Note,Created at (UTC)",
       ...rows.map((r) => Object.values(r).map(csvCell).join(",")),
     ].join("\r\n");
     return new Response(csv, {

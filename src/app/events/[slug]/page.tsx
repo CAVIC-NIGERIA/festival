@@ -4,8 +4,7 @@ import { paymentsReady } from "@/lib/ticketing/paystack";
 import { emailReady } from "@/lib/ticketing/email";
 import { eventDate } from "@/lib/ticketing/types";
 import { Checkout } from "@/components/ticketing/checkout";
-import { cookies } from "next/headers";
-import { validSession } from "@/lib/ticketing/security";
+import { currentUser } from "@/lib/ticketing/http";
 export const dynamic = "force-dynamic";
 export default async function EventPage({
   params,
@@ -16,11 +15,7 @@ export default async function EventPage({
   const event = (await events()).find((e) => e.slug === slug);
   if (!event) notFound();
   if (event.id === "cavic-2026") redirect("/2026#tickets");
-  if (
-    event.status !== "published" &&
-    !validSession((await cookies()).get("cavic_session")?.value)
-  )
-    notFound();
+  if (event.status !== "published" && !(await currentUser())) notFound();
   return (
     <div className="cavic-ticketing extra-event">
       <section>

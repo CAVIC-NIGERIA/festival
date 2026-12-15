@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unauthorised." }, { status: 401 });
   const pending = (await db()
     .prepare(
-      "SELECT id FROM orders WHERE status IN ('pending','paid','failed') AND created_at>? ORDER BY last_verified_at LIMIT 20",
+      "SELECT id FROM orders WHERE status IN ('pending','paid','failed') AND source='online' AND created_at>? ORDER BY last_verified_at LIMIT 20",
     )
     .all(Date.now() - 7 * 86400000)) as unknown as { id: string }[];
   const deadline = Date.now() + 35000;

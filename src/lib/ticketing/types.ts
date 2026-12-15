@@ -16,6 +16,10 @@ export type TicketType = {
   reserved: number;
   available: number;
   active: number;
+  /** Festival day this pass admits on (YYYY-MM-DD, Lagos time); empty = any day. */
+  valid_on: string;
+  /** Price a buyer pays right now, after any early-bird discount (kobo). */
+  current_price: number;
 };
 export type Event = {
   id: string;
@@ -32,6 +36,9 @@ export type Event = {
   category: string;
   fields: FormField[];
   tickets: TicketType[];
+  /** Early-bird pricing runs until this moment (ISO); empty = none. */
+  early_bird_until: string;
+  early_bird_percent: number;
 };
 export type Order = {
   id: string;
@@ -51,6 +58,30 @@ export type Order = {
   paid_at: number | null;
   email_status: string;
   email_error: string | null;
+  /** "online" for Paystack sales, "comp" for complimentary tickets. */
+  source: string;
+  promo_code: string;
+  discount: number;
+  note: string;
+};
+export type Role = "admin" | "manager" | "door";
+export type PromoCode = {
+  id: string;
+  event_id: string;
+  code: string;
+  percent: number;
+  max_uses: number;
+  expires_at: string;
+  active: number;
+  used: number;
+};
+export type StaffMember = {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  active: number;
+  created_at: number;
 };
 export type Ticket = {
   id: string;
@@ -81,3 +112,30 @@ export const eventDate = (value: string, end?: string): string =>
 export const bookingOpen = (event: Pick<Event, "starts_at" | "ends_at">) =>
   Number.isFinite(Date.parse(event.starts_at)) &&
   Date.parse(event.ends_at || event.starts_at) > Date.now();
+
+/** Lagos calendar date (YYYY-MM-DD) for a moment in time. */
+export const lagosDay = (at: number | Date = Date.now()) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(at));
+export const dayLabel = (day: string) =>
+  new Intl.DateTimeFormat("en-NG", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T00:00:00Z`));
+export const earlyBirdActive = (
+  event: Pick<Event, "early_bird_until" | "early_bird_percent">,
+  now = Date.now(),
+) =>
+  event.early_bird_percent > 0 &&
+  Boolean(event.early_bird_until) &&
+  Date.parse(event.early_bird_until) > now;
+/** Price after early-bird discount, rounded to the whole naira. */
+export const discounted = (price: number, percent: number) =>
+  Math.round((price * (100 - percent)) / 100 / 100) * 100;

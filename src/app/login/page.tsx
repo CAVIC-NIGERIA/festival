@@ -1,12 +1,10 @@
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { validSession } from "@/lib/ticketing/security";
+import { currentUser } from "@/lib/ticketing/http";
 import { Brand, Poster } from "@/components/ticketing/brand";
 import { Login } from "@/components/ticketing/login";
 export const dynamic = "force-dynamic";
 export default async function LoginPage() {
-  if (validSession((await cookies()).get("cavic_session")?.value))
-    redirect("/dashboard");
+  if (await currentUser()) redirect("/dashboard");
   const configured = Boolean(
     process.env.ADMIN_EMAIL &&
     (process.env.ADMIN_PASSWORD?.length || 0) >= 12 &&
