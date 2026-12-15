@@ -4,7 +4,7 @@ import { orderById, orderTickets } from "@/lib/ticketing/db";
 import { validOrderToken, qrToken } from "@/lib/ticketing/security";
 import { Brand } from "@/components/ticketing/brand";
 import { OrderStatus, PrintButton } from "@/components/ticketing/order-status";
-import { eventDate, money } from "@/lib/ticketing/types";
+import { dayLabel, eventDate, money } from "@/lib/ticketing/types";
 export const dynamic = "force-dynamic";
 export const metadata = {
   title: "Your tickets — Cavic Festival",
@@ -52,7 +52,9 @@ export default async function OrderPage({
       </h1>
       <p>
         {snapshot.eventName} · {order.quantity} ticket
-        {order.quantity !== 1 ? "s" : ""} · {money(order.amount)}
+        {order.quantity !== 1 ? "s" : ""} ·{" "}
+        {order.source === "comp" ? "Complimentary" : money(order.amount)}
+        {order.discount > 0 && ` (${order.promo_code}: −${money(order.discount)})`}
       </p>
       {order.status === "review" && (
         <p className="notice">
@@ -93,6 +95,11 @@ export default async function OrderPage({
                   </p>
                   <strong>{order.name}</strong>
                   <p>{snapshot.ticketName}</p>
+                  {snapshot.validOn && (
+                    <p>
+                      <strong>Valid on {dayLabel(snapshot.validOn)} only</strong>
+                    </p>
+                  )}
                   <span className="pill">
                     {ticket.voided
                       ? "Voided"

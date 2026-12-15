@@ -1,5 +1,5 @@
 import { fulfillPayment, type Payment } from "./orders";
-import { db, orderById } from "./db";
+import { atomic, audit, db, orderById } from "./db";
 import { orderUrl } from "./security";
 import { HttpError } from "./http";
 import type { Order } from "./types";
@@ -47,6 +47,8 @@ export function initializePayment(order: Order) {
 export async function verifyPayment(orderId: string) {
   const order = await orderById(orderId);
   if (!order) throw new HttpError("Order not found.", 404);
+  if (order.source === "comp")
+    throw new HttpError("Complimentary orders have no payment to check.");
   await db()
     .prepare("UPDATE orders SET last_verified_at=? WHERE id=?")
     .run(Date.now(), order.id);
@@ -57,4 +59,45 @@ export async function verifyPayment(orderId: string) {
     throw new HttpError("Payment reference mismatch.", 502);
   await fulfillPayment(payment);
   return (await orderById(orderId))!;
+}
+
+/**
+ * Full refund through Paystack. Tickets are cancelled straight away so they
+ * cannot be used; Paystack then returns the money to the buyer.
+ */
+export async function refundOrder(orderId: string, actor: string) {
+  const order = await orderById(orderId);
+  if (!order) throw new HttpError("Order not found.", 404);
+  if (order.source === "comp")
+    throw new HttpError("Complimentary tickets were not paid for. Cancel them instead.");
+  if (order.status !== "paid" && order.status !== "review")
+    throw new HttpError("Only paid orders can be refunded.");
+  await paystack<{ status: string }>("refund", {
+    transaction: order.reference,
+    merchant_note: `Cavic refund by ${actor}`,
+  });
+  await atomic(async () => {
+    await db()
+      .prepare("UPDATE orders SET status='reversed', note=? WHERE id=?")
+      .run(
+        `Refund requested ${new Date().toISOString().slice(0, 10)} by ${actor}`,
+        order.id,
+      );
+    await db().prepare("UPDATE tickets SET voided=1 WHERE order_id=?").run(order.id);
+    await audit(actor, "refund", { order: order.id, amount: order.amount });
+  });
+}
+/** Cancel tickets without moving money: comps, or refunds settled outside Paystack. */
+export async function cancelOrder(orderId: string, actor: string, reason: string) {
+  const order = await orderById(orderId);
+  if (!order) throw new HttpError("Order not found.", 404);
+  if (order.status !== "paid" && order.status !== "review")
+    throw new HttpError("This order has no active tickets.");
+  await atomic(async () => {
+    await db()
+      .prepare("UPDATE orders SET status='reversed', note=? WHERE id=?")
+      .run(`Cancelled by ${actor}${reason ? `: ${reason}` : ""}`, order.id);
+    await db().prepare("UPDATE tickets SET voided=1 WHERE order_id=?").run(order.id);
+    await audit(actor, "cancel", { order: order.id, reason });
+  });
 }

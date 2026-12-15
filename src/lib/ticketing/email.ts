@@ -1,7 +1,7 @@
 import QRCode from "qrcode";
 import { db, orderById, orderTickets } from "./db";
 import { orderUrl, qrToken } from "./security";
-import { eventDate } from "./types";
+import { dayLabel, eventDate } from "./types";
 
 const escape = (value: string) =>
   value.replace(
@@ -57,7 +57,7 @@ export async function deliverTickets(id: string) {
         from: process.env.EMAIL_FROM,
         to: [order.email],
         subject: `Your tickets: ${snapshot.eventName}`,
-        html: `<h1>You're on the list.</h1><p>Hi ${escape(order.name)}, your ${order.quantity} ticket(s) for <strong>${escape(snapshot.eventName)}</strong> are ready.</p><p>${escape(eventDate(snapshot.startsAt, snapshot.endsAt))}<br>${escape(snapshot.venue)}, ${escape(snapshot.city)}</p><p><a href="${escape(orderUrl(id))}">View and print your tickets</a></p><p>QR codes are attached. Each admits one person and can be used once.</p>`,
+        html: `<h1>You're on the list.</h1><p>Hi ${escape(order.name)}, your ${order.quantity} ticket(s) for <strong>${escape(snapshot.eventName)}</strong> are ready.</p><p><strong>${escape(snapshot.ticketName)}</strong>${snapshot.validOn ? `<br>Valid on ${escape(dayLabel(snapshot.validOn))} only` : ""}</p><p>${escape(eventDate(snapshot.startsAt, snapshot.endsAt))}<br>${escape(snapshot.venue)}, ${escape(snapshot.city)}</p><p><a href="${escape(orderUrl(id))}">View and print your tickets</a></p><p>QR codes are attached. Each admits one person and can be used once.</p>`,
         attachments,
       }),
       signal: AbortSignal.timeout(15000),

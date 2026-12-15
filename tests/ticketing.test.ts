@@ -33,9 +33,10 @@ process.env.DATABASE_PATH = join(directory, "test.sqlite");
 process.env.TICKET_SECRET = "unit-test-ticket-secret-that-is-not-a-live-key";
 process.env.AUTH_SECRET = "unit-test-session-secret-that-is-not-a-live-key";
 process.env.ADMIN_EMAIL = "admin@example.com";
+process.env.APP_URL = "http://localhost:3000";
 beforeEach(async () => {
   await db().exec(
-    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM ticket_types; DELETE FROM events; DELETE FROM rate_limits;",
+    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM promo_codes; DELETE FROM ticket_days; DELETE FROM ticket_types; DELETE FROM events; DELETE FROM rate_limits; DELETE FROM staff; DELETE FROM audit_log;",
   );
   await seed();
   await db()
@@ -249,7 +250,7 @@ test("publishing sample content is rejected by the event schema", async () => {
 
 test("Cavic defaults to a real draft and a total capacity of 200", async () => {
   await db().exec(
-    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM ticket_types; DELETE FROM events;",
+    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM promo_codes; DELETE FROM ticket_days; DELETE FROM ticket_types; DELETE FROM events;",
   );
   await seed();
   const { eventById } = await import("../src/lib/ticketing/db");
@@ -268,7 +269,7 @@ test("Cavic defaults to a real draft and a total capacity of 200", async () => {
 test("different ticket types share the total event capacity", async () => {
   await db().prepare("UPDATE events SET capacity=3").run();
   await db()
-    .prepare("INSERT INTO ticket_types VALUES (?,?,?,?,?,?,?)")
+    .prepare("INSERT INTO ticket_types (id,event_id,name,description,price,capacity,active) VALUES (?,?,?,?,?,?,?)")
     .run("another-tier", "cavic-2026", "Another tier", "", 900000, 10, 1);
   await createOrder(buyer(2));
   await assert.rejects(
@@ -345,4 +346,182 @@ test("event end must follow its start and single-day events close at the start",
     .prepare("UPDATE events SET starts_at=?,ends_at='' ")
     .run(new Date(Date.now() - 1000).toISOString());
   await assert.rejects(() => createOrder(buyer()), /not open/);
+});
+
+// ---- 2027 additions: early bird, promo codes, day passes, comps, refunds, staff ----
+import {
+  createComp,
+  quote,
+} from "../src/lib/ticketing/orders";
+import { lagosDay } from "../src/lib/ticketing/types";
+
+const owner = { id: "owner", email: "admin@example.com", name: "Owner", role: "admin" as const };
+async function setEarlyBird(percent: number, until: number) {
+  await db()
+    .prepare("UPDATE events SET early_bird_percent=?, early_bird_until=? WHERE id='cavic-2026'")
+    .run(percent, new Date(until).toISOString());
+}
+async function addPromo(code: string, percent: number, extra: { max?: number; expires?: number; active?: number } = {}) {
+  await db()
+    .prepare(
+      "INSERT INTO promo_codes (id,event_id,code,percent,max_uses,expires_at,active,created_at) VALUES (?,?,?,?,?,?,?,?)",
+    )
+    .run(code, "cavic-2026", code, percent, extra.max ?? 0,
+      extra.expires ? new Date(extra.expires).toISOString() : "", extra.active ?? 1, Date.now());
+}
+
+test("early-bird discount applies until its end date, then the full price returns", async () => {
+  await setEarlyBird(20, Date.now() + 86400000);
+  const order = await createOrder(buyer(2));
+  assert.equal(order.amount, 800000); // ₦4,000 x 2 instead of ₦5,000 x 2
+  assert.equal(JSON.parse(order.snapshot).listPrice, 500000);
+  await setEarlyBird(20, Date.now() - 1000);
+  assert.equal((await createOrder({ ...buyer(1), email: "b@example.com" })).amount, 500000);
+});
+test("promo codes discount on top of early bird, and bad codes are refused", async () => {
+  await setEarlyBird(20, Date.now() + 86400000);
+  await addPromo("PRESS10", 10);
+  const priced = await quote({ eventId: "cavic-2026", ticketTypeId: "cavic-general", quantity: 2, promoCode: "press10" });
+  assert.deepEqual([priced.subtotal, priced.discount, priced.total], [800000, 80000, 720000]);
+  const order = await createOrder({ ...buyer(2), promoCode: "press10" });
+  assert.equal(order.amount, 720000);
+  assert.equal(order.promo_code, "PRESS10");
+  await assert.rejects(() => createOrder({ ...buyer(1), promoCode: "NOPE" }), /isn’t valid/);
+  await addPromo("OLD", 10, { expires: Date.now() - 1000 });
+  await assert.rejects(() => createOrder({ ...buyer(1), promoCode: "OLD" }), /expired/);
+});
+test("promo codes stop after their maximum number of uses", async () => {
+  await addPromo("ONCE", 50, { max: 1 });
+  await createOrder({ ...buyer(1), promoCode: "ONCE" });
+  await assert.rejects(
+    () => createOrder({ ...buyer(1), email: "c@example.com", promoCode: "ONCE" }),
+    /fully used/,
+  );
+});
+test("day passes only admit on their own festival day", async () => {
+  const insert = db().prepare(
+    "INSERT INTO ticket_types (id,event_id,name,description,price,capacity,active) VALUES (?,?,?,?,?,?,?)",
+  );
+  const day = db().prepare("INSERT INTO ticket_days (ticket_type_id,valid_on) VALUES (?,?)");
+  await insert.run("day-today", "cavic-2026", "Day pass (today)", "", 500000, 10, 1);
+  await day.run("day-today", lagosDay());
+  await insert.run("day-later", "cavic-2026", "Day pass (later)", "", 500000, 10, 1);
+  await day.run("day-later", "2099-01-01");
+  for (const [type, email] of [["day-today", "t@example.com"], ["day-later", "l@example.com"]]) {
+    const order = await createOrder({ ...buyer(1), ticketTypeId: type, email });
+    await fulfillPayment(payment(order));
+  }
+  const ticketFor = async (email: string) => {
+    const order = (await db().prepare("SELECT id FROM orders WHERE email=?").get(email)) as unknown as { id: string };
+    const [ticket] = await orderTickets(order.id);
+    return qrToken(ticket.id, "cavic-2026");
+  };
+  assert.equal((await checkIn(await ticketFor("t@example.com"), "cavic-2026")).ticketName, "Day pass (today)");
+  const laterToken = await ticketFor("l@example.com");
+  await assert.rejects(() => checkIn(laterToken, "cavic-2026"), /not today/);
+});
+test("complimentary tickets admit at the door, use capacity, and stay out of revenue", async () => {
+  const id = await createComp(
+    { eventId: "cavic-2026", ticketTypeId: "cavic-general", quantity: 2, name: "Guest Press", email: "press@example.com", note: "Daily Trust" },
+    "admin@example.com",
+  );
+  const order = (await orderById(id))!;
+  assert.equal(order.status, "paid");
+  assert.equal(order.source, "comp");
+  const tickets = await orderTickets(id);
+  assert.equal(tickets.length, 2);
+  assert.equal((await checkIn(qrToken(tickets[0].id, "cavic-2026"), "cavic-2026")).name, "Guest Press");
+  assert.equal((await ticketTypes("cavic-2026"))[0].available, 2); // capacity 4 - 2 comps
+  const { dashboardData } = await import("../src/lib/ticketing/admin");
+  const data = await dashboardData(owner);
+  assert.equal(data.stats.revenue, 0);
+  assert.equal(data.stats.comps, 2);
+});
+test("door staff see no orders or revenue in the dashboard", async () => {
+  const { dashboardData } = await import("../src/lib/ticketing/admin");
+  await createComp(
+    { eventId: "cavic-2026", ticketTypeId: "cavic-general", quantity: 1, name: "Guest", email: "g@example.com", note: "" },
+    "admin@example.com",
+  );
+  const data = await dashboardData({ ...owner, role: "door" });
+  assert.equal(data.orders.length, 0);
+  assert.equal(data.stats.comps, 0);
+  assert.ok(data.events.length > 0);
+});
+test("staff accounts store salted password hashes and changes sign people out", async () => {
+  const { saveStaff } = await import("../src/lib/ticketing/admin");
+  const { staffPasswordMatches, readSession, makeSession } = await import("../src/lib/ticketing/security");
+  const id = await saveStaff(
+    { email: "Door@Example.com", name: "Door Volunteer", role: "door", active: true, password: "a-long-door-password" },
+    "admin@example.com",
+  );
+  const row = (await db().prepare("SELECT * FROM staff WHERE id=?").get(id)) as unknown as {
+    email: string; password_hash: string; session_version: number;
+  };
+  assert.equal(row.email, "door@example.com");
+  assert.ok(!row.password_hash.includes("a-long-door-password"));
+  assert.equal(staffPasswordMatches("a-long-door-password", row.password_hash), true);
+  assert.equal(staffPasswordMatches("wrong-password-123", row.password_hash), false);
+  const session = readSession(makeSession({ id, session_version: row.session_version }));
+  assert.equal(session?.kind, "staff");
+  await saveStaff({ id, email: "door@example.com", name: "Door Volunteer", role: "door", active: false, password: "" }, "admin@example.com");
+  const after = (await db().prepare("SELECT session_version,active FROM staff WHERE id=?").get(id)) as unknown as { session_version: number; active: number };
+  assert.equal(after.active, 0);
+  assert.ok(after.session_version > row.session_version);
+  await assert.rejects(
+    () => saveStaff({ email: "x@example.com", name: "Short", role: "manager", active: true, password: "short" }, "a"),
+    /12 characters/,
+  );
+  await assert.rejects(
+    () => saveStaff({ email: "admin@example.com", name: "Clash", role: "manager", active: true, password: "a-long-password-1" }, "a"),
+    /owner/,
+  );
+});
+test("refunds go through Paystack and cancel the tickets", async () => {
+  const { refundOrder } = await import("../src/lib/ticketing/paystack");
+  const order = await createOrder(buyer(1));
+  await fulfillPayment(payment(order));
+  const [ticket] = await orderTickets(order.id);
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = "sk_live_unit_test_only";
+  let called = "";
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    called = `${url} ${init.body}`;
+    return new Response(JSON.stringify({ status: true, data: { status: "pending" } }));
+  }) as typeof fetch;
+  try {
+    await refundOrder(order.id, "admin@example.com");
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env.PAYSTACK_SECRET_KEY = previousKey;
+  }
+  assert.match(called, /api\.paystack\.co\/refund/);
+  assert.match(called, new RegExp(order.reference));
+  assert.equal((await orderById(order.id))!.status, "reversed");
+  await assert.rejects(() => checkIn(qrToken(ticket.id, "cavic-2026"), "cavic-2026"), /not valid/);
+});
+test("Cavic 2027 starts as a private draft with day, student and VIP passes", async () => {
+  const { eventById } = await import("../src/lib/ticketing/db");
+  await db().prepare("UPDATE events SET status='draft' WHERE id='cavic-2027'").run();
+  const event = (await eventById("cavic-2027"))!;
+  assert.equal(event.status, "draft");
+  assert.equal(event.early_bird_percent, 20);
+  assert.equal(event.early_bird_until, "2027-08-31T22:59:59.000Z");
+  assert.equal(event.tickets.length, 7);
+  const vip = event.tickets.find((t) => t.id === "cavic-2027-vip")!;
+  assert.equal(vip.price, 3000000);
+  assert.equal(vip.valid_on, "");
+  assert.deepEqual(
+    event.tickets.filter((t) => t.valid_on).map((t) => t.valid_on).sort(),
+    ["2027-11-04", "2027-11-04", "2027-11-05", "2027-11-05", "2027-11-06", "2027-11-06"],
+  );
+});
+
+test("the database stays compatible with the live site's earlier code", async () => {
+  // The previous release inserts ticket types positionally with seven values.
+  await db()
+    .prepare("INSERT INTO ticket_types VALUES (?,?,?,?,?,?,?)")
+    .run("legacy-tier", "cavic-2026", "Legacy", "", 500000, 5, 1);
+  assert.ok((await ticketTypes("cavic-2026")).some((t) => t.id === "legacy-tier" && t.valid_on === ""));
 });

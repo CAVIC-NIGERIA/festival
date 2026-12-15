@@ -1,11 +1,20 @@
-import { dashboardData, saveEvent } from "@/lib/ticketing/admin";
-import { checkIn } from "@/lib/ticketing/orders";
+import {
+  dashboardData,
+  savePromo,
+  saveEvent,
+  saveStaff,
+} from "@/lib/ticketing/admin";
+import { checkIn, createComp } from "@/lib/ticketing/orders";
 import { deliverTickets } from "@/lib/ticketing/email";
-import { verifyPayment } from "@/lib/ticketing/paystack";
+import {
+  cancelOrder,
+  refundOrder,
+  verifyPayment,
+} from "@/lib/ticketing/paystack";
 import {
   failure,
   readJson,
-  requireAdmin,
+  requireRole,
   sameOrigin,
   HttpError,
 } from "@/lib/ticketing/http";
@@ -13,22 +22,22 @@ import { z } from "zod";
 export const runtime = "nodejs";
 export async function GET() {
   try {
-    await requireAdmin();
-    return Response.json(await dashboardData(), {
+    const user = await requireRole("door");
+    return Response.json(await dashboardData(user), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
     return failure(error);
   }
 }
+const orderId = (data: { id?: unknown }) => z.string().uuid().parse(data.id);
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    await requireAdmin();
     const data = await readJson(request);
-    if (data.action === "save_event")
-      return Response.json({ id: await saveEvent(data.event) });
+    // Door staff: check-in only.
     if (data.action === "checkin") {
+      await requireRole("door");
       const input = z
         .object({
           token: z.string().min(1).max(500),
@@ -37,11 +46,43 @@ export async function POST(request: Request) {
         .parse(data);
       return Response.json(await checkIn(input.token, input.eventId));
     }
+    // Managers: orders, guest tickets and promo codes.
     if (data.action === "verify_order" || data.action === "resend_email") {
-      const id = z.string().uuid().parse(data.id);
+      await requireRole("manager");
+      const id = orderId(data);
       if (data.action === "verify_order") await verifyPayment(id);
       await deliverTickets(id);
       return Response.json({ ok: true });
+    }
+    if (data.action === "create_comp") {
+      const user = await requireRole("manager");
+      const id = await createComp(data.comp, user.email);
+      await deliverTickets(id);
+      return Response.json({ id });
+    }
+    if (data.action === "save_promo") {
+      const user = await requireRole("manager");
+      return Response.json({ id: await savePromo(data.promo, user.email) });
+    }
+    // Admins: events, money and accounts.
+    if (data.action === "save_event") {
+      const user = await requireRole("admin");
+      return Response.json({ id: await saveEvent(data.event, user.email) });
+    }
+    if (data.action === "refund_order") {
+      const user = await requireRole("admin");
+      await refundOrder(orderId(data), user.email);
+      return Response.json({ ok: true });
+    }
+    if (data.action === "cancel_order") {
+      const user = await requireRole("admin");
+      const reason = z.string().trim().max(200).default("").parse(data.reason);
+      await cancelOrder(orderId(data), user.email, reason);
+      return Response.json({ ok: true });
+    }
+    if (data.action === "save_staff") {
+      const user = await requireRole("admin");
+      return Response.json({ id: await saveStaff(data.staff, user.email) });
     }
     throw new HttpError("Unknown action.");
   } catch (error) {
