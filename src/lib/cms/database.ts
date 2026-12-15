@@ -1,3 +1,4 @@
+import { ticketingPreview } from "@/lib/ticketing/preview";
 import { createClient, type InStatement, type Transaction } from "@libsql/client";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -21,6 +22,7 @@ let ready: ReturnType<typeof initialize> | undefined;
 let writes: Promise<unknown> = Promise.resolve();
 
 async function initialize() {
+    if (ticketingPreview) throw new HttpError("CMS editing is disabled in the ticketing preview.", 503);
     const url = process.env.CMS_DATABASE_URL || (process.env.VERCEL ? process.env.TURSO_DATABASE_URL : undefined);
     if (process.env.VERCEL && (!url || url.startsWith("file:"))) {
         throw new HttpError("Connect a hosted CMS database.", 503);

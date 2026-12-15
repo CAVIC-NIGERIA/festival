@@ -1,3 +1,4 @@
+import { ticketingPreview } from "./preview";
 import {
   createClient,
   type Client,
@@ -17,6 +18,10 @@ const context = new AsyncLocalStorage<Transaction>();
 let writeQueue: Promise<void> = Promise.resolve();
 function client() {
   if (connection) return connection;
+  if (ticketingPreview) {
+    connection = createClient({ url: "file:/tmp/cavic-preview.sqlite", intMode: "number" });
+    return connection;
+  }
   const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL;
   if (
     process.env.NODE_ENV === "production" &&

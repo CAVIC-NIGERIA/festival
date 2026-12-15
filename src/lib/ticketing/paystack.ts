@@ -1,3 +1,4 @@
+import { ticketingPreview } from "./preview";
 import { fulfillPayment, type Payment } from "./orders";
 import { atomic, audit, db, orderById } from "./db";
 import { orderUrl } from "./security";
@@ -5,7 +6,7 @@ import { HttpError } from "./http";
 import type { Order } from "./types";
 
 export function paymentsReady() {
-  return process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_live_") === true;
+  return !ticketingPreview && process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_live_") === true;
 }
 async function paystack<T>(path: string, body?: object): Promise<T> {
   if (!paymentsReady())

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { failure, readJson, sameOrigin, HttpError } from "@/lib/ticketing/http";
 import {
+  appUrl,
   makeSession,
   passwordMatches,
   staffPasswordMatches,
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     if (!session) throw new HttpError("Email or password is incorrect.", 401);
     (await cookies()).set("cavic_session", session, {
       httpOnly: true,
-      secure: new URL(process.env.APP_URL!).protocol === "https:",
+      secure: new URL(appUrl()).protocol === "https:",
       sameSite: "lax",
       path: "/",
       maxAge: 12 * 3600,

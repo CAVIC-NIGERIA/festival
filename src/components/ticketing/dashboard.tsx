@@ -189,7 +189,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
             <span
               className={`mode-pill ${data.setup.payments ? "" : "unconfigured"}`}
             >
-              {data.setup.payments ? "LIVE PAYMENTS" : "PAYMENTS NEED SETUP"}
+              {data.setup.preview ? "PREVIEW" : data.setup.payments ? "LIVE PAYMENTS" : "PAYMENTS NEED SETUP"}
             </span>
             <span className="admin-avatar" title={`${data.me.name} · ${role}`}>
               {initials || "CA"}
@@ -197,6 +197,12 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
           </div>
         </header>
         <div className="dashboard-main">
+          {data.setup.preview && (
+            <p className="notice">
+              Preview only. Use sample details. Changes may reset at any time.
+              Payments, refunds and ticket emails are disabled.
+            </p>
+          )}
           {notice && (
             <div role="status" className="notice success">
               {notice}

@@ -1,3 +1,4 @@
+import { ticketingPreview } from "./preview";
 import QRCode from "qrcode";
 import { db, orderById, orderTickets } from "./db";
 import { orderUrl, qrToken } from "./security";
@@ -12,7 +13,7 @@ const escape = (value: string) =>
       ]!,
   );
 export function emailReady() {
-  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+  return !ticketingPreview && Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 }
 export async function deliverTickets(id: string) {
   const order = await orderById(id);

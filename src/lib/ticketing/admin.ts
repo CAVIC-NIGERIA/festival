@@ -1,3 +1,4 @@
+import { ticketingPreview } from "./preview";
 import { atomic, audit, db, eventById, events, randomUUID } from "./db";
 import { eventSchema, promoSchema, staffSchema } from "./validation";
 import { hashPassword, orderUrl } from "./security";
@@ -16,7 +17,8 @@ export async function dashboardData(user: User) {
   const setup = {
     payments: paymentsReady(),
     email: emailReady(),
-    database: Boolean(
+    preview: ticketingPreview,
+    database: ticketingPreview ? "Temporary preview database" : Boolean(
       process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL,
     )
       ? "Hosted database"

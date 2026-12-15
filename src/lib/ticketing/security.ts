@@ -1,3 +1,4 @@
+import { ticketingPreview } from "./preview";
 import {
   createHmac,
   randomBytes,
@@ -17,7 +18,8 @@ export function safeEqual(a: string, b: string) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 export function signature(value: string, key = "TICKET_SECRET") {
-  return createHmac("sha256", secret(key)).update(value).digest("base64url");
+  const message = ticketingPreview ? `preview:${value}` : value;
+  return createHmac("sha256", secret(key)).update(message).digest("base64url");
 }
 export function orderToken(id: string) {
   return signature(`order:${id}`);
@@ -42,6 +44,7 @@ export function parseQrToken(value: string) {
   return { id, eventId };
 }
 export function validWebhook(body: string, header: string | null) {
+  if (ticketingPreview) return false;
   const key = process.env.PAYSTACK_SECRET_KEY;
   if (!key?.startsWith("sk_live_") || !header) return false;
   return safeEqual(
@@ -106,7 +109,9 @@ export function validSession(value?: string) {
   return Boolean(readSession(value));
 }
 export function appUrl() {
-  const value = process.env.APP_URL;
+  const value = ticketingPreview && process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : process.env.APP_URL;
   if (!value) throw new Error("APP_URL is not configured.");
   const url = new URL(value);
   if (
