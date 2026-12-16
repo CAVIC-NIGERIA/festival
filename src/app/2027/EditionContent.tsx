@@ -33,8 +33,8 @@ export default function EditionContent({
                             <Image
                                 src={content.poster}
                                 alt={content.posterAlt}
-                                width={1080}
-                                height={1280}
+                                width={1672}
+                                height={941}
                                 sizes="(min-width: 1024px) 552px, calc(100vw - 32px)"
                                 className="h-auto w-full"
                                 priority

@@ -13,10 +13,10 @@ export const defaults = {
     home: {
         ...homeContent,
         heroTitle: "Welcome to Cavic Festival 2027",
-        // Upload the 2027 poster in /cms; until then the hero shows the logo.
-        heroImage: "",
+        heroSubtitle: "Realms Reimagined. New Perspectives. New Possibilities.",
+        heroImage: "/2027-festival-flyer.jpg",
         eventDate: "2027-11-04T09:00:00.000Z",
-        heroImageAlt: "Tech Festival Hero",
+        heroImageAlt: "Cavic Festival 2027 — Realms Reimagined: New Perspectives. New Possibilities.",
         heroNotice: "Save the date",
         heroButton: "Cavic 2027",
         heroLink: "/2027",
