@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { audit, db } from "./db";
+import { forgetContact } from "./newsletter";
 
 /** The festival mailing list: people who asked for news from the website. */
 export type Subscriber = { email: string; source: string; created_at: number };
@@ -28,5 +29,6 @@ export async function subscribers() {
 export async function removeSubscriber(email: string, actor: string) {
   const address = z.string().email().max(200).parse(email).toLowerCase();
   await db().prepare("DELETE FROM subscribers WHERE email=?").run(address);
+  await forgetContact(address);
   await audit(actor, "remove_subscriber", { email: address });
 }

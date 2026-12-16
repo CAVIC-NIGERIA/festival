@@ -20,7 +20,10 @@ import {
 } from "@/lib/ticketing/http";
 import { z } from "zod";
 import { removeSubscriber } from "@/lib/ticketing/subscribers";
+import { sendNewsletter, sendTest } from "@/lib/ticketing/newsletter";
 export const runtime = "nodejs";
+// Sending a newsletter first copies any new sign-ups to Resend.
+export const maxDuration = 60;
 export async function GET() {
   try {
     const user = await requireRole("door");
@@ -85,6 +88,15 @@ export async function POST(request: Request) {
       const reason = z.string().trim().max(200).default("").parse(data.reason);
       await cancelOrder(orderId(data), user.email, reason);
       return Response.json({ ok: true });
+    }
+    if (data.action === "send_test_newsletter") {
+      const user = await requireRole("admin");
+      await sendTest(data.newsletter, user.email);
+      return Response.json({ ok: true, to: user.email });
+    }
+    if (data.action === "send_newsletter") {
+      const user = await requireRole("admin");
+      return Response.json(await sendNewsletter(data.newsletter, user.email));
     }
     if (data.action === "save_staff") {
       const user = await requireRole("admin");

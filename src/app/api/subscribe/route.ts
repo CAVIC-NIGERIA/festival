@@ -1,4 +1,5 @@
 import { subscribe } from "@/lib/ticketing/subscribers";
+import { trySyncContact } from "@/lib/ticketing/newsletter";
 import { rateLimit } from "@/lib/ticketing/db";
 import { failure, readJson, sameOrigin } from "@/lib/ticketing/http";
 export const runtime = "nodejs";
@@ -12,7 +13,8 @@ export async function POST(request: Request) {
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
     await rateLimit(`subscribe:${ip}`, 10, 3600000);
     await rateLimit("subscribe-global", 300, 3600000);
-    await subscribe({ email: data.email, source: data.source });
+    const email = await subscribe({ email: data.email, source: data.source });
+    await trySyncContact(email);
     return Response.json({ ok: true });
   } catch (error) {
     return failure(error);

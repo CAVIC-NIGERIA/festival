@@ -36,7 +36,7 @@ process.env.ADMIN_EMAIL = "admin@example.com";
 process.env.APP_URL = "http://localhost:3000";
 beforeEach(async () => {
   await db().exec(
-    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM promo_codes; DELETE FROM ticket_days; DELETE FROM ticket_types; DELETE FROM events; DELETE FROM rate_limits; DELETE FROM staff; DELETE FROM audit_log; DELETE FROM subscribers;",
+    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM promo_codes; DELETE FROM ticket_days; DELETE FROM ticket_types; DELETE FROM events; DELETE FROM rate_limits; DELETE FROM staff; DELETE FROM audit_log; DELETE FROM subscribers; DELETE FROM newsletters; DELETE FROM settings;",
   );
   await seed();
   await db()
@@ -580,4 +580,66 @@ test("mailing-list sign-ups are stored once, validated, and can be removed", asy
   await assert.rejects(() => subscribe({ email: "x@example.com", source: "<script>" }));
   await removeSubscriber("ADA@example.com", "admin@example.com");
   assert.equal((await subscribers()).length, 0);
+});
+
+// ---- Newsletters (Resend Broadcasts), with a fake Resend client ----
+function fakeResend() {
+  const contacts = new Map<string, { id: string; email: string; unsubscribed: boolean }>();
+  const calls: { broadcasts: Record<string, unknown>[]; emails: Record<string, unknown>[]; segments: number } = { broadcasts: [], emails: [], segments: 0 };
+  const ok = <T,>(data: T) => ({ data, error: null, headers: null }) as never;
+  const fail = (message: string) => ({ data: null, error: { message, name: "validation_error", statusCode: 409 }, headers: null }) as never;
+  const mail = {
+    segments: {
+      list: async () => ok({ object: "list", data: [], has_more: false }),
+      create: async () => { calls.segments++; return ok({ object: "segment", id: "seg-1", name: "x" }); },
+    },
+    contacts: {
+      create: async ({ email }: { email: string }) => {
+        if (contacts.has(email)) return fail("Contact already exists");
+        contacts.set(email, { id: `c-${contacts.size + 1}`, email, unsubscribed: false });
+        return ok({ object: "contact", id: "x" });
+      },
+      update: async ({ email, unsubscribed }: { email: string; unsubscribed: boolean }) => {
+        contacts.get(email)!.unsubscribed = unsubscribed;
+        return ok({ object: "contact", id: "x" });
+      },
+      remove: async ({ email }: { email: string }) => { contacts.delete(email); return ok({}); },
+      list: async () => ok({ object: "list", data: [...contacts.values()], has_more: false }),
+      segments: { add: async () => ok({ id: "x" }) },
+    },
+    broadcasts: { create: async (b: Record<string, unknown>) => { calls.broadcasts.push(b); return ok({ id: "b-1" }); } },
+    emails: { send: async (e: Record<string, unknown>) => { calls.emails.push(e); return ok({ id: "e-1" }); } },
+  };
+  return { mail: mail as never, contacts, calls };
+}
+test("sign-ups are copied to Resend, unsubscribes come back, and a newsletter goes to the segment", async () => {
+  const { subscribe, subscribers } = await import("../src/lib/ticketing/subscribers");
+  const nl = await import("../src/lib/ticketing/newsletter");
+  const fake = fakeResend();
+  nl.useMailClient(fake.mail);
+  try {
+    await subscribe({ email: "one@example.com", source: "home" });
+    await nl.trySyncContact("one@example.com"); // as the sign-up form does
+    await subscribe({ email: "two@example.com", source: "home" }); // signed up before Resend was connected
+    assert.equal(fake.contacts.size, 1);
+    fake.contacts.get("one@example.com")!.unsubscribed = true; // clicked unsubscribe in a newsletter
+    const draft = { subject: "Open call <live>", body: "Hello,\n\nApply at https://www.cavicfestival.africa/festival-2027.html now." };
+    const result = await nl.sendNewsletter(draft, "admin@example.com", fake.mail);
+    assert.deepEqual(result, { recipients: 1, unsubscribed: 1 });
+    assert.deepEqual((await subscribers()).map((s) => s.email), ["two@example.com"]);
+    assert.equal(fake.contacts.size, 2);
+    const sent = fake.calls.broadcasts[0];
+    assert.equal(sent.segmentId, "seg-1");
+    assert.equal(sent.send, true);
+    assert.match(String(sent.html), /\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}/);
+    assert.match(String(sent.html), /Open call &lt;live&gt;/); // escaped
+    assert.match(String(sent.html), /<a href="https:\/\/www\.cavicfestival\.africa\/festival-2027\.html"/);
+    assert.equal(fake.calls.segments, 1); // segment created once and remembered
+    assert.equal((await nl.newsletters())[0].recipients, 1);
+    await nl.sendTest(draft, "admin@example.com", fake.mail);
+    assert.deepEqual(fake.calls.emails[0].to, ["admin@example.com"]);
+    await assert.rejects(() => nl.sendNewsletter({ subject: "Hi", body: "short" }, "admin@example.com", fake.mail), /subject/);
+  } finally {
+    nl.useMailClient(undefined);
+  }
 });
