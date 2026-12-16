@@ -36,7 +36,7 @@ process.env.ADMIN_EMAIL = "admin@example.com";
 process.env.APP_URL = "http://localhost:3000";
 beforeEach(async () => {
   await db().exec(
-    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM promo_codes; DELETE FROM ticket_days; DELETE FROM ticket_types; DELETE FROM events; DELETE FROM rate_limits; DELETE FROM staff; DELETE FROM audit_log;",
+    "DELETE FROM tickets; DELETE FROM orders; DELETE FROM promo_codes; DELETE FROM ticket_days; DELETE FROM ticket_types; DELETE FROM events; DELETE FROM rate_limits; DELETE FROM staff; DELETE FROM audit_log; DELETE FROM subscribers;",
   );
   await seed();
   await db()
@@ -565,4 +565,19 @@ test("the 2027 VIP pass is valid on all three festival days", async () => {
     everyDayPass({ validOn: "2027-11-04", startsAt: "2027-11-04T09:00:00.000Z", endsAt: "2027-11-06T18:30:00.000Z" }),
     false,
   );
+});
+
+// ---- Mailing list ----
+test("mailing-list sign-ups are stored once, validated, and can be removed", async () => {
+  const { subscribe, subscribers, removeSubscriber } = await import("../src/lib/ticketing/subscribers");
+  await subscribe({ email: " Ada@Example.com ", source: "home" });
+  await subscribe({ email: "ada@example.com", source: "festival-2027" });
+  const list = await subscribers();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].email, "ada@example.com");
+  assert.equal(list[0].source, "home"); // first sign-up is kept
+  await assert.rejects(() => subscribe({ email: "not-an-email", source: "home" }), /valid email/);
+  await assert.rejects(() => subscribe({ email: "x@example.com", source: "<script>" }));
+  await removeSubscriber("ADA@example.com", "admin@example.com");
+  assert.equal((await subscribers()).length, 0);
 });

@@ -59,10 +59,12 @@ a{color:#0E1B3D}a:hover{color:#8A6A20}
 
   <section id="join" style="background: #EA580C; padding: 24px 5vw; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between">
     <p style="margin: 0; font-size: 18px; font-weight: 500; max-width: 620px">Cavic 2027, Realms Reimagined, runs 4–6 November in Abuja, with a creative laboratory on 24–26 June. Get tickets online, with early-bird prices until 31 August. <a href="/tickets" style="color:#0E1B3D;font-weight:700">Buy tickets</a></p>
-    <form style="display: flex; gap: 8px; flex: 0 1 460px; flex-wrap: wrap">
+    <form data-own data-signup="home" style="display: flex; gap: 8px; flex: 0 1 460px; flex-wrap: wrap">
       <label style="position: absolute; left: -9999px" for="email">Email</label>
-      <input id="email" type="email" placeholder="you@example.com" style="flex: 1 1 220px; height: 52px; box-sizing: border-box; border: 0; border-radius: 999px; padding: 0 20px; font: inherit; font-size: 15px">
+      <input id="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@example.com" style="flex: 1 1 220px; height: 52px; box-sizing: border-box; border: 0; border-radius: 999px; padding: 0 20px; font: inherit; font-size: 15px">
       <button style="height: 52px; padding: 0 24px; border: 0; border-radius: 999px; background: #0E1B3D; color: #FFFFFF; font: inherit; font-weight: 600">Notify me</button>
+      <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+      <p class="signup-msg" role="status" style="flex-basis: 100%; margin: 0; font-size: 14px">Festival news only. Unsubscribe any time.</p>
     </form>
   </section>
 
@@ -188,7 +190,7 @@ a{color:#0E1B3D}a:hover{color:#8A6A20}
 </div>
 <script>
 {
-document.querySelectorAll('form').forEach(x=>x.addEventListener('submit',e=>{e.preventDefault();const b=x.querySelector('button');if(b){b.textContent='Thanks, you are on the list';b.disabled=true}}));
+document.querySelectorAll('form:not([data-own])').forEach(x=>x.addEventListener('submit',e=>{e.preventDefault();const b=x.querySelector('button');if(b){b.textContent='Thanks, you are on the list';b.disabled=true}}));
 const groups=new Set([...document.querySelectorAll('button[aria-pressed]')].map(b=>b.parentElement));
 groups.forEach(grp=>{
   const bs=[...grp.querySelectorAll(':scope > button[aria-pressed]')];
@@ -205,5 +207,6 @@ groups.forEach(grp=>{
 // Only one video plays at a time: starting one pauses the rest
 document.addEventListener('play',function(ev){var v=ev.target;if(!v||v.tagName!=='VIDEO')return;document.querySelectorAll('video').forEach(function(o){if(o!==v&&!o.paused)o.pause();});},true);
 </script>
+<script src="js/signup.js"></script>
 </body>
 </html>

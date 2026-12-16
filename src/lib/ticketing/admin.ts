@@ -5,6 +5,7 @@ import { hashPassword, orderUrl } from "./security";
 import type { User } from "./http";
 import { paymentsReady } from "./paystack";
 import { emailReady } from "./email";
+import { subscribers as mailingList, type Subscriber } from "./subscribers";
 import {
   bookingOpen,
   type Order,
@@ -33,6 +34,7 @@ export async function dashboardData(user: User) {
       orders: [] as (Order & { url: string })[],
       promos: [] as PromoCode[],
       staff: [] as StaffMember[],
+      subscribers: [] as Subscriber[],
       stats: { revenue: 0, tickets: 0, comps: 0, reviews: 0, checkedIn: 0 },
       setup,
     };
@@ -81,6 +83,7 @@ export async function dashboardData(user: User) {
     orders,
     promos,
     staff,
+    subscribers: await mailingList(),
     stats: { ...totals, reviews: totals.reviews || 0, checkedIn },
     setup,
   };

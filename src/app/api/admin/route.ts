@@ -19,6 +19,7 @@ import {
   HttpError,
 } from "@/lib/ticketing/http";
 import { z } from "zod";
+import { removeSubscriber } from "@/lib/ticketing/subscribers";
 export const runtime = "nodejs";
 export async function GET() {
   try {
@@ -63,6 +64,11 @@ export async function POST(request: Request) {
     if (data.action === "save_promo") {
       const user = await requireRole("manager");
       return Response.json({ id: await savePromo(data.promo, user.email) });
+    }
+    if (data.action === "remove_subscriber") {
+      const user = await requireRole("manager");
+      await removeSubscriber(String(data.email || ""), user.email);
+      return Response.json({ ok: true });
     }
     // Admins: events, money and accounts.
     if (data.action === "save_event") {

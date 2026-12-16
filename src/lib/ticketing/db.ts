@@ -136,6 +136,9 @@ const SCHEMA = `    CREATE TABLE IF NOT EXISTS events (
     CREATE TABLE IF NOT EXISTS audit_log (
       id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS subscribers (
+      email TEXT PRIMARY KEY, source TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS orders_inventory ON orders(ticket_type_id,status,expires_at);
     CREATE INDEX IF NOT EXISTS tickets_event ON tickets(event_id);

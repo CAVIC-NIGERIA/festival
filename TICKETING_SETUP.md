@@ -85,6 +85,7 @@ Added on branch `ticketing-2027`; all of it is managed from `/dashboard`, no cod
 - **Guest (complimentary) tickets.** Orders & attendees → Add guest tickets. They use capacity, are emailed like normal tickets and admit at the door, but are excluded from sales figures.
 - **Refunds and cancellations.** Admins can refund a paid order in full through Paystack, or cancel tickets without a refund (for example when money was returned another way). Either way the tickets stop working at once.
 - **Team accounts.** Team → add people with their own password: *Door* (check-in only), *Manager* (orders, guest tickets, promo codes, check-in) or *Admin* (everything). The ADMIN_EMAIL owner account always has full access. Changing or switching off an account signs that person out everywhere.
+- **Mailing list.** The home page and 2027 page sign-up boxes save to the `subscribers` table. Dashboard → Mailing list shows, searches and removes them, and Download CSV exports the list for an email service.
 - **Audit log.** Event saves, guest tickets, promo codes, refunds, cancellations and team changes are recorded in the `audit_log` table with who did them.
 
 Database changes are additive: new tables (`ticket_days`, `promo_codes`, `staff`, `audit_log`) and new columns on `events` and `orders` only, so the previous release keeps working against an upgraded database. Tests: `npm run test:ticketing` (32 tests).
