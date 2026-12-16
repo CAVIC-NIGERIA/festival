@@ -1913,6 +1913,14 @@ function Newsletter({
     setError("");
     setMessage("");
     try {
+      if (!test) {
+        // Copy new contacts to Resend in steps (each request does about 40 seconds of work).
+        for (let step = 0; step < 50; step++) {
+          const prep = await api({ action: "prepare_newsletter_list" });
+          if (!prep.remaining) break;
+          setMessage(`Preparing the list in Resend: ${prep.remaining} contacts still to copy…`);
+        }
+      }
       const result = await api({ action: test ? "send_test_newsletter" : "send_newsletter", newsletter: draft });
       if (test) setMessage(`Test sent to ${result.to}. Check it looks right, then send it to everyone.`);
       else {
@@ -2047,8 +2055,12 @@ function MailingList({
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const shown = subscribers.filter((s) => s.email.includes(query.trim().toLowerCase()));
+  const needle = query.trim().toLowerCase();
+  const shown = subscribers.filter(
+    (s) => !needle || s.email.includes(needle) || s.name.toLowerCase().includes(needle) || s.phone.includes(needle),
+  );
   const sources: Record<string, string> = { home: "Home page", "festival-2027": "2027 page" };
+  const receiving = subscribers.filter((s) => s.newsletter).length;
   async function remove(email: string) {
     if (busy) return;
     setBusy(email);
@@ -2064,11 +2076,14 @@ function MailingList({
   }
   return (
     <>
-    {canSend && <Newsletter count={subscribers.length} sent={newsletters} emailReady={emailReady} onSaved={onSaved} />}
+    {canSend && <Newsletter count={receiving} sent={newsletters} emailReady={emailReady} onSaved={onSaved} />}
     <section className="panel">
       <div className="panel-heading">
         <h2>
-          Subscribers <span className="count-badge">{subscribers.length}</span>
+          Contacts <span className="count-badge">{subscribers.length}</span>
+          {receiving !== subscribers.length && (
+            <span className="muted" style={{ fontWeight: 400, marginLeft: 8 }}>{receiving} receive newsletters</span>
+          )}
         </h2>
         <a className="button secondary small" href="/api/admin/subscribers">
           <ArrowDownToLine size={15} /> Download CSV
@@ -2083,7 +2098,7 @@ function MailingList({
       {subscribers.length > 0 && (
         <label className="field">
           Search
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an email address" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a name, email or phone number" />
         </label>
       )}
       </div>
@@ -2095,7 +2110,9 @@ function MailingList({
             <table>
               <thead>
                 <tr>
+                  <th>Name</th>
                   <th>Email</th>
+                  <th>Phone</th>
                   <th>Signed up</th>
                   <th>From</th>
                   <th />
@@ -2104,9 +2121,14 @@ function MailingList({
               <tbody>
                 {shown.map((s) => (
                   <tr key={s.email}>
+                    <td>{s.name || "—"}</td>
                     <td>{s.email}</td>
+                    <td>{s.phone || "—"}</td>
                     <td>{new Date(s.created_at).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" })}</td>
-                    <td>{sources[s.source] || s.source}</td>
+                    <td>
+                      {sources[s.source] || s.source}
+                      {!s.newsletter && <small className="muted" style={{ display: "block" }}>No newsletters</small>}
+                    </td>
                     <td>
                       <div className="order-actions">
                         <button disabled={busy === s.email} onClick={() => remove(s.email)}>
@@ -2122,7 +2144,73 @@ function MailingList({
         </>
       )}
     </section>
+    {canSend && <ImportContacts onSaved={onSaved} />}
     </>
+  );
+}
+function ImportContacts({ onSaved }: { onSaved: (message: string) => Promise<void> }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run() {
+    if (busy || !text.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api({ action: "import_subscribers", text });
+      setText("");
+      await onSaved(
+        `Imported ${r.added} new contacts and updated ${r.updated}.` +
+          (r.skipped ? ` ${r.skipped} rows were skipped because the email address was not valid.` : ""),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not import.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Import contacts</h2>
+        <ArrowDownToLine size={19} />
+      </div>
+      <div style={{ padding: "18px 23px", display: "grid", gap: 14 }}>
+        <p className="muted" style={{ margin: 0 }}>
+          Paste rows from a spreadsheet, or choose a CSV file. The first row must name the columns: <b>email</b> (required),
+          and optionally <b>name</b>, <b>phone</b>, <b>source</b>, <b>signed_up</b> (YYYY-MM-DD) and <b>newsletter</b> (yes or
+          no). People already on the list keep their details; empty ones are filled in. Only import people who gave you their
+          details for CAVIC events.
+        </p>
+        <label className="field">
+          CSV file
+          <input
+            type="file"
+            accept=".csv,text/csv,.tsv,text/tab-separated-values"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (file) setText(await file.text());
+            }}
+          />
+        </label>
+        <label className="field">
+          Or paste here
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={6}
+            placeholder={"email\tname\tphone\tsource\nada@example.com\tAda Obi\t+2348000000000\tArt showcase 2022"}
+          />
+          {text && <small>{Math.max(0, text.trim().split(/\n/).length - 1)} rows ready to import.</small>}
+        </label>
+        {error && <p role="alert" className="notice error">{error}</p>}
+        <div>
+          <button className="button" disabled={busy || !text.trim()} onClick={run}>
+            {busy ? "Importing…" : "Import contacts"}
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 function Team({

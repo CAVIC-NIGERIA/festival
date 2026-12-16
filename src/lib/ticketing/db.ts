@@ -80,6 +80,9 @@ const COLUMNS: [string, string, string][] = [
   ["orders", "discount", "INTEGER NOT NULL DEFAULT 0"],
   ["orders", "note", "TEXT NOT NULL DEFAULT ''"],
   ["subscribers", "synced_at", "INTEGER NOT NULL DEFAULT 0"],
+  ["subscribers", "name", "TEXT NOT NULL DEFAULT ''"],
+  ["subscribers", "phone", "TEXT NOT NULL DEFAULT ''"],
+  ["subscribers", "newsletter", "INTEGER NOT NULL DEFAULT 1"],
 ];
 async function addColumn(table: string, column: string, definition: string) {
   const has = async () =>

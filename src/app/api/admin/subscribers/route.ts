@@ -8,8 +8,12 @@ export async function GET() {
     await requireRole("manager");
     const rows = await subscribers();
     const csv = [
-      "Email,Signed up on (UTC),Signed up from",
-      ...rows.map((r) => [r.email, new Date(r.created_at).toISOString().slice(0, 19).replace("T", " "), r.source].map(csvCell).join(",")),
+      "Email,Name,Phone,Newsletters,Signed up on (UTC),Signed up from",
+      ...rows.map((r) =>
+        [r.email, r.name, r.phone, r.newsletter ? "yes" : "no", new Date(r.created_at).toISOString().slice(0, 19).replace("T", " "), r.source]
+          .map(csvCell)
+          .join(","),
+      ),
     ].join("\r\n");
     return new Response(csv, {
       headers: {

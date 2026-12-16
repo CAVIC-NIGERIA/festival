@@ -643,3 +643,29 @@ test("sign-ups are copied to Resend, unsubscribes come back, and a newsletter go
     nl.useMailClient(undefined);
   }
 });
+
+// ---- Contact import ----
+test("contacts import from a pasted table: new, existing, opted-out and invalid rows", async () => {
+  const { subscribe, subscribers, importSubscribers } = await import("../src/lib/ticketing/subscribers");
+  await subscribe({ email: "web@example.com", source: "home" }); // already on the list from the website
+  const table = [
+    "email\tname\tphone\tsource\tsigned_up\tnewsletter",
+    "web@example.com\tWeb Person\t+2348000000001\tArt showcase\t2022-10-28\tno",
+    "New@Example.com\tNew Person\t+2348000000002\tCreative Hustle\t2023-02-02\tyes",
+    "quiet@example.com\tQuiet Person\t\tCreative Hustle\t2023-02-02\tno",
+    "not-an-email\tBad Row\t080\tCreative Hustle\t2023-02-02\tyes",
+  ].join("\n");
+  const result = await importSubscribers(table, "admin@example.com");
+  assert.deepEqual([result.added, result.updated, result.skipped], [2, 1, 1]);
+  const list = Object.fromEntries((await subscribers()).map((s) => [s.email, s]));
+  assert.equal(list["web@example.com"].name, "Web Person"); // blank filled in
+  assert.equal(list["web@example.com"].newsletter, 1); // website sign-up keeps newsletters on
+  assert.equal(list["new@example.com"].phone, "+2348000000002");
+  assert.equal(list["new@example.com"].created_at, Date.parse("2023-02-02"));
+  assert.equal(list["quiet@example.com"].newsletter, 0);
+  // CSV with quotes works too, and a re-import changes nothing.
+  const again = await importSubscribers('email,name\n"new@example.com","Person, New"', "admin@example.com");
+  assert.deepEqual([again.added, again.updated], [0, 1]);
+  assert.equal((await subscribers()).find((s) => s.email === "new@example.com")!.name, "New Person");
+  await assert.rejects(() => importSubscribers("name\nNo Email", "admin@example.com"), /email/);
+});

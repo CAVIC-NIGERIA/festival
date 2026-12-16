@@ -45,9 +45,9 @@ export function sameOrigin(request: Request) {
   if (request.headers.get("origin") !== appUrl())
     throw new HttpError("Request origin not allowed.", 403);
 }
-export async function readJson(request: Request) {
+export async function readJson(request: Request, maxLength = 50000) {
   const text = await request.text();
-  if (text.length > 50000) throw new HttpError("Request is too large.", 413);
+  if (text.length > maxLength) throw new HttpError("Request is too large.", 413);
   try {
     return JSON.parse(text);
   } catch {
