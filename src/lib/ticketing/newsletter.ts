@@ -60,7 +60,10 @@ async function segmentId(mail: MailClient) {
 /** Adds (or re-adds after a fresh sign-up) one address to the Resend segment. */
 export async function syncContact(email: string, mail = client()) {
   const segment = await segmentId(mail);
-  const created = await mail.contacts.create({ email, unsubscribed: false, segments: [{ id: segment }] });
+  const row = await db().prepare("SELECT name FROM subscribers WHERE email=?").get(email);
+  const [firstName, ...rest] = String(row?.name || "").trim().split(/\s+/);
+  const names = firstName ? { firstName, ...(rest.length ? { lastName: rest.join(" ") } : {}) } : {};
+  const created = await mail.contacts.create({ email, unsubscribed: false, ...names, segments: [{ id: segment }] });
   if (created.error) {
     // Already a contact: they signed up again on the website, so subscribe them and add them to the segment.
     check(await mail.contacts.update({ email, unsubscribed: false }), "update the contact");
@@ -104,7 +107,7 @@ export async function syncList(mail = client(), deadline = Date.now() + 40000) {
     after = page.data[page.data.length - 1].id;
   }
   for (const email of unsubscribed) await db().prepare("DELETE FROM subscribers WHERE email=?").run(email);
-  const pending = (await db().prepare("SELECT email FROM subscribers WHERE synced_at=0 ORDER BY created_at").all()).map((r) => String(r.email));
+  const pending = (await db().prepare("SELECT email FROM subscribers WHERE synced_at=0 AND newsletter=1 ORDER BY created_at").all()).map((r) => String(r.email));
   let copied = 0;
   for (const email of pending) {
     if (Date.now() > deadline) break;
@@ -113,6 +116,11 @@ export async function syncList(mail = client(), deadline = Date.now() + 40000) {
     await pause(200); // stay well inside Resend's request rate limit
   }
   return { unsubscribed: unsubscribed.length, remaining: pending.length - copied };
+}
+
+/** One step of copying the list to Resend, for the dashboard's progress display. */
+export async function prepareList() {
+  return syncList(client(), Date.now() + 40000);
 }
 
 export const newsletterSchema = z.object({
@@ -186,7 +194,7 @@ export async function sendNewsletter(input: unknown, actor: string, mail = clien
       409,
     );
   const recipients = Number(
-    ((await db().prepare("SELECT COUNT(*) AS n FROM subscribers").get()) as unknown as { n: number }).n,
+    ((await db().prepare("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter=1").get()) as unknown as { n: number }).n,
   );
   if (!recipients) throw new HttpError("The mailing list is empty.");
   const { html, text } = renderNewsletter(data);

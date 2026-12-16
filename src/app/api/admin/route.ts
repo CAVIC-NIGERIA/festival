@@ -19,8 +19,8 @@ import {
   HttpError,
 } from "@/lib/ticketing/http";
 import { z } from "zod";
-import { removeSubscriber } from "@/lib/ticketing/subscribers";
-import { sendNewsletter, sendTest } from "@/lib/ticketing/newsletter";
+import { importSubscribers, removeSubscriber } from "@/lib/ticketing/subscribers";
+import { prepareList, sendNewsletter, sendTest } from "@/lib/ticketing/newsletter";
 export const runtime = "nodejs";
 // Sending a newsletter first copies any new sign-ups to Resend.
 export const maxDuration = 60;
@@ -38,7 +38,10 @@ const orderId = (data: { id?: unknown }) => z.string().uuid().parse(data.id);
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    const data = await readJson(request);
+    // Every action needs a signed-in organiser; checking first means only they can send the
+    // larger bodies that contact imports need.
+    const signedIn = await requireRole("door");
+    const data = await readJson(request, signedIn.role === "admin" ? 3_000_000 : 50000);
     // Door staff: check-in only.
     if (data.action === "checkin") {
       await requireRole("door");
@@ -93,6 +96,14 @@ export async function POST(request: Request) {
       const user = await requireRole("admin");
       await sendTest(data.newsletter, user.email);
       return Response.json({ ok: true, to: user.email });
+    }
+    if (data.action === "import_subscribers") {
+      const user = await requireRole("admin");
+      return Response.json(await importSubscribers(String(data.text || ""), user.email));
+    }
+    if (data.action === "prepare_newsletter_list") {
+      await requireRole("admin");
+      return Response.json(await prepareList());
     }
     if (data.action === "send_newsletter") {
       const user = await requireRole("admin");
