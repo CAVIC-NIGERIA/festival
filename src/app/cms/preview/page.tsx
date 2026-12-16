@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Festival2025 from "@/app/2025/EditionContent";
 import Festival2026 from "@/app/2026/EditionContent";
+import Festival2027 from "@/app/2027/EditionContent";
 import FestivalArchive from "@/app/festival/[year]/ArchiveContent";
 import WorkshopArchive from "@/app/workshop/[year]/ArchiveContent";
 import Workshop2026 from "@/app/workshop/2026/EditionContent";
@@ -25,6 +26,7 @@ function Preview({ entry, published }: { entry: EditorEntry; published: Publishe
         case "gallery": return <GalleryPageView published={draft} />;
         case "edition:2025": return <Festival2025 festivalData={builtinContent(draft, "edition:2025")} />;
         case "edition:2026": return <Festival2026 content={builtinContent(draft, "edition:2026")} preview />;
+        case "edition:2027": return <Festival2027 content={builtinContent(draft, "edition:2027")} preview />;
         case "edition:workshop:2026": return <Workshop2026 workshopData={builtinContent(draft, "edition:workshop:2026")} />;
     }
     const year = entry.id.split(":")[2];

@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { events } from "@/lib/ticketing/db";
 import { paymentsReady } from "@/lib/ticketing/paystack";
 import { emailReady } from "@/lib/ticketing/email";
-import { eventDate } from "@/lib/ticketing/types";
+import { editionPages, eventDate } from "@/lib/ticketing/types";
 import { Checkout } from "@/components/ticketing/checkout";
 import { currentUser } from "@/lib/ticketing/http";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function EventPage({
   const { slug } = await params;
   const event = (await events()).find((e) => e.slug === slug);
   if (!event) notFound();
-  if (event.id === "cavic-2026") redirect("/2026#tickets");
+  if (editionPages[event.id]) redirect(editionPages[event.id]);
   if (event.status !== "published" && !(await currentUser())) notFound();
   return (
     <div className="cavic-ticketing extra-event">

@@ -525,3 +525,44 @@ test("the database stays compatible with the live site's earlier code", async ()
     .run("legacy-tier", "cavic-2026", "Legacy", "", 500000, 5, 1);
   assert.ok((await ticketTypes("cavic-2026")).some((t) => t.id === "legacy-tier" && t.valid_on === ""));
 });
+
+// ---- Passes valid on every day of a multi-day festival (e.g. 2027 VIP) ----
+test("an every-day pass admits once per festival day, not just once", async () => {
+  const order = await createOrder(buyer());
+  await fulfillPayment(payment(order));
+  const [ticket] = await orderTickets(order.id);
+  const token = qrToken(ticket.id, ticket.event_id);
+  await checkIn(token, ticket.event_id);
+  await assert.rejects(() => checkIn(token, ticket.event_id), /Already checked in today/);
+  // The next festival day: yesterday's scan does not block today's entry.
+  await db()
+    .prepare("UPDATE tickets SET checked_in_at=? WHERE id=?")
+    .run(Date.now() - 86400000, ticket.id);
+  assert.equal((await checkIn(token, ticket.event_id)).name, "Ada Buyer");
+  await assert.rejects(() => checkIn(token, ticket.event_id), /Already checked in today/);
+});
+test("a ticket for a one-day event still admits only once", async () => {
+  const start = Date.now() + 86400000;
+  await db()
+    .prepare("UPDATE events SET starts_at=?, ends_at=? WHERE id='cavic-2026'")
+    .run(new Date(start).toISOString(), new Date(start + 3600000).toISOString());
+  const order = await createOrder(buyer());
+  await fulfillPayment(payment(order));
+  const [ticket] = await orderTickets(order.id);
+  const token = qrToken(ticket.id, ticket.event_id);
+  await db()
+    .prepare("UPDATE tickets SET checked_in_at=? WHERE id=?")
+    .run(Date.now() - 86400000, ticket.id);
+  await assert.rejects(() => checkIn(token, ticket.event_id), /Already checked in at/);
+});
+test("the 2027 VIP pass is valid on all three festival days", async () => {
+  const { everyDayPass } = await import("../src/lib/ticketing/types");
+  assert.equal(
+    everyDayPass({ startsAt: "2027-11-04T09:00:00.000Z", endsAt: "2027-11-06T18:30:00.000Z" }),
+    true,
+  );
+  assert.equal(
+    everyDayPass({ validOn: "2027-11-04", startsAt: "2027-11-04T09:00:00.000Z", endsAt: "2027-11-06T18:30:00.000Z" }),
+    false,
+  );
+});

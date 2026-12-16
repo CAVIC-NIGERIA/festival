@@ -139,3 +139,27 @@ export const earlyBirdActive = (
 /** Price after early-bird discount, rounded to the whole naira. */
 export const discounted = (price: number, percent: number) =>
   Math.round((price * (100 - percent)) / 100 / 100) * 100;
+
+/** True for a ticket valid on every day of an event that spans several Lagos days. */
+export function everyDayPass(snapshot: {
+  validOn?: string;
+  startsAt?: string;
+  endsAt?: string;
+}) {
+  if (snapshot.validOn || !snapshot.startsAt || !snapshot.endsAt) return false;
+  const start = Date.parse(snapshot.startsAt);
+  const end = Date.parse(snapshot.endsAt);
+  return (
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    lagosDay(start) !== lagosDay(end)
+  );
+}
+
+/** Public page for an event's tickets: the edition page for festival years. */
+export const editionPages: Record<string, string> = {
+  "cavic-2026": "/2026#tickets",
+  "cavic-2027": "/2027#tickets",
+};
+export const eventPage = (event: { id: string; slug?: string }) =>
+  editionPages[event.id] ?? (event.slug ? `/events/${event.slug}` : "/");
