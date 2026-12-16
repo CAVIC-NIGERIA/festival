@@ -13,6 +13,7 @@ import {
   FileText,
   LayoutDashboard,
   LogOut,
+  Mail,
   Plus,
   QrCode,
   Search,
@@ -35,6 +36,7 @@ type View =
   | "forms"
   | "orders"
   | "promos"
+  | "mailing"
   | "checkin"
   | "team"
   | "settings";
@@ -50,6 +52,7 @@ const navigation: {
   { id: "forms", label: "Registration forms", icon: FileText, roles: ["admin"] },
   { id: "orders", label: "Orders & attendees", icon: Users, roles: ["admin", "manager"] },
   { id: "promos", label: "Promo codes", icon: Percent, roles: ["admin", "manager"] },
+  { id: "mailing", label: "Mailing list", icon: Mail, roles: ["admin", "manager"] },
   { id: "checkin", label: "Check-in", icon: QrCode, roles: ["admin", "manager", "door"] },
   { id: "team", label: "Team", icon: UserCog, roles: ["admin"] },
   { id: "settings", label: "Setup", icon: Settings2, roles: ["admin"] },
@@ -248,6 +251,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                         orders: "Orders & attendees.",
                         checkin: "Festival check-in.",
                         promos: "Promo codes.",
+                        mailing: "Mailing list.",
                         team: "Your team.",
                         settings: "Payment & delivery setup.",
                       }[view]
@@ -268,6 +272,8 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                           "Scan a ticket. Check it once. Welcome guests to the festival.",
                         promos:
                           "Discount codes for partners, press and campaigns. Applied on top of early-bird prices.",
+                        mailing:
+                          "Everyone who signed up for festival news on the website.",
                         team:
                           "Give each person their own sign-in, with only the access they need.",
                         settings:
@@ -680,6 +686,15 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                 <PromoCodes
                   events={data.events}
                   promos={data.promos}
+                  onSaved={async (message) => {
+                    await refresh();
+                    setNotice(message);
+                  }}
+                />
+              )}
+              {view === "mailing" && (
+                <MailingList
+                  subscribers={data.subscribers}
                   onSaved={async (message) => {
                     await refresh();
                     setNotice(message);
@@ -1868,6 +1883,91 @@ const roleText: Record<Role, string> = {
   manager: "Manager: orders, guest tickets, promo codes and check-in",
   door: "Door: ticket scanning only",
 };
+function MailingList({
+  subscribers,
+  onSaved,
+}: {
+  subscribers: DashboardData["subscribers"];
+  onSaved: (message: string) => Promise<void>;
+}) {
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const shown = subscribers.filter((s) => s.email.includes(query.trim().toLowerCase()));
+  const sources: Record<string, string> = { home: "Home page", "festival-2027": "2027 page" };
+  async function remove(email: string) {
+    if (busy) return;
+    setBusy(email);
+    setError("");
+    try {
+      await api({ action: "remove_subscriber", email });
+      await onSaved(`${email} was removed from the mailing list.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove.");
+    } finally {
+      setBusy("");
+    }
+  }
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>
+          Subscribers <span className="count-badge">{subscribers.length}</span>
+        </h2>
+        <a className="button secondary small" href="/api/admin/subscribers">
+          <ArrowDownToLine size={15} /> Download CSV
+        </a>
+      </div>
+      <div style={{ padding: "18px 23px", display: "grid", gap: 14 }}>
+      <p className="muted" style={{ margin: 0 }}>
+        People join from the sign-up boxes on the home page and the 2027 page. Download the list to send a newsletter from an email
+        service. When someone asks to unsubscribe, remove them here.
+      </p>
+      {error && <p role="alert" className="notice error">{error}</p>}
+      {subscribers.length > 0 && (
+        <label className="field">
+          Search
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an email address" />
+        </label>
+      )}
+      </div>
+      {!subscribers.length ? (
+        <Empty icon={Mail} title="No sign-ups yet." text="New sign-ups from the website appear here straight away." />
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Signed up</th>
+                  <th>From</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((s) => (
+                  <tr key={s.email}>
+                    <td>{s.email}</td>
+                    <td>{new Date(s.created_at).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" })}</td>
+                    <td>{sources[s.source] || s.source}</td>
+                    <td>
+                      <div className="order-actions">
+                        <button disabled={busy === s.email} onClick={() => remove(s.email)}>
+                          {busy === s.email ? "Removing…" : "Remove"}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 function Team({
   staff,
   onSaved,
