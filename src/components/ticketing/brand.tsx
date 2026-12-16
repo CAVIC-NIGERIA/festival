@@ -17,10 +17,11 @@ export function Brand({ light = false }: { light?: boolean }) {
 export function Poster() {
   return (
     <Image
-      src="/2026-festival-artwork.png"
-      alt="Cavic Festival 2026 — Infinite Realms: Beyond Imagination"
-      width={1528}
-      height={1346}
+      src="/2027-festival-flyer.jpg"
+      alt="Cavic Festival 2027 flyer"
+      width={1672}
+      height={941}
+      priority
       className="festival-poster"
     />
   );
