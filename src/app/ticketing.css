@@ -2379,7 +2379,8 @@
   font-size: 40px;
 }
 .cavic-ticketing .login-art {
-  background: #18181b;
+  background: #fff;
+  justify-content: center;
 }
 .cavic-ticketing .festival-poster {
   width: 100%;
