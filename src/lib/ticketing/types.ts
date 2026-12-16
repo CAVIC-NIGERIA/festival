@@ -159,7 +159,7 @@ export function everyDayPass(snapshot: {
 /** Public page for an event's tickets: the edition page for festival years. */
 export const editionPages: Record<string, string> = {
   "cavic-2026": "/2026#tickets",
-  "cavic-2027": "/2027#tickets",
+  "cavic-2027": "/tickets",
 };
 export const eventPage = (event: { id: string; slug?: string }) =>
   editionPages[event.id] ?? (event.slug ? `/events/${event.slug}` : "/");
