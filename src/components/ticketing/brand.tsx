@@ -17,10 +17,10 @@ export function Brand({ light = false }: { light?: boolean }) {
 export function Poster() {
   return (
     <Image
-      src="/2027-festival-flyer.jpg"
-      alt="Cavic Festival 2027 flyer"
-      width={1672}
-      height={941}
+      src="/login-installation.jpg"
+      alt="A lit fabric installation at Cavic Festival"
+      width={722}
+      height={962}
       priority
       className="festival-poster"
     />

@@ -2384,6 +2384,8 @@
 .cavic-ticketing .festival-poster {
   width: 100%;
   height: auto;
+  max-height: calc(100dvh - 160px);
+  object-fit: cover;
   border-radius: 16px;
 }
 .cavic-ticketing .login-left {
