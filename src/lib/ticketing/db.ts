@@ -79,6 +79,7 @@ const COLUMNS: [string, string, string][] = [
   ["orders", "promo_code", "TEXT NOT NULL DEFAULT ''"],
   ["orders", "discount", "INTEGER NOT NULL DEFAULT 0"],
   ["orders", "note", "TEXT NOT NULL DEFAULT ''"],
+  ["subscribers", "synced_at", "INTEGER NOT NULL DEFAULT 0"],
 ];
 async function addColumn(table: string, column: string, definition: string) {
   const has = async () =>
@@ -139,6 +140,11 @@ const SCHEMA = `    CREATE TABLE IF NOT EXISTS events (
     CREATE TABLE IF NOT EXISTS subscribers (
       email TEXT PRIMARY KEY, source TEXT NOT NULL, created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS newsletters (
+      id TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, sent_at INTEGER NOT NULL,
+      sent_by TEXT NOT NULL, recipients INTEGER NOT NULL, broadcast_id TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS orders_inventory ON orders(ticket_type_id,status,expires_at);
     CREATE INDEX IF NOT EXISTS tickets_event ON tickets(event_id);

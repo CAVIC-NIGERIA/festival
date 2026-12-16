@@ -695,6 +695,9 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
               {view === "mailing" && (
                 <MailingList
                   subscribers={data.subscribers}
+                  newsletters={data.newsletters}
+                  canSend={role === "admin"}
+                  emailReady={data.setup.email}
                   onSaved={async (message) => {
                     await refresh();
                     setNotice(message);
@@ -1883,11 +1886,162 @@ const roleText: Record<Role, string> = {
   manager: "Manager: orders, guest tickets, promo codes and check-in",
   door: "Door: ticket scanning only",
 };
+function Newsletter({
+  count,
+  sent,
+  emailReady,
+  onSaved,
+}: {
+  count: number;
+  sent: DashboardData["newsletters"];
+  emailReady: boolean;
+  onSaved: (message: string) => Promise<void>;
+}) {
+  const empty = { subject: "", body: "", buttonLabel: "", buttonLink: "" };
+  const [draft, setDraft] = useState(empty);
+  const [busy, setBusy] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const change = (key: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    setDraft({ ...draft, [key]: e.target.value });
+    setConfirming(false);
+  };
+  async function send(test: boolean) {
+    if (busy) return;
+    setBusy(test ? "test" : "all");
+    setError("");
+    setMessage("");
+    try {
+      const result = await api({ action: test ? "send_test_newsletter" : "send_newsletter", newsletter: draft });
+      if (test) setMessage(`Test sent to ${result.to}. Check it looks right, then send it to everyone.`);
+      else {
+        setDraft(empty);
+        await onSaved(
+          `Newsletter sent to ${result.recipients} people.` +
+            (result.unsubscribed ? ` ${result.unsubscribed} who had unsubscribed were removed from the list.` : ""),
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send.");
+    } finally {
+      setBusy("");
+      setConfirming(false);
+    }
+  }
+  const complete = draft.subject.trim().length >= 3 && draft.body.trim().length >= 10;
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Write a newsletter</h2>
+        <Mail size={19} />
+      </div>
+      <div style={{ padding: "18px 23px", display: "grid", gap: 14 }}>
+        {!emailReady && (
+          <p className="notice">
+            Sending needs Resend set up first: verify the sending domain and set EMAIL_FROM (see Setup). You can still collect
+            sign-ups and download the list.
+          </p>
+        )}
+        <label className="field">
+          Subject
+          <input value={draft.subject} onChange={change("subject")} maxLength={150} placeholder="The Cavic 2027 open call is live" />
+        </label>
+        <label className="field">
+          Message
+          <textarea
+            value={draft.body}
+            onChange={change("body")}
+            rows={10}
+            maxLength={20000}
+            placeholder={"Hello,\n\nWrite your news here. Leave an empty line between paragraphs. Links starting with https:// become clickable."}
+          />
+          <small>An unsubscribe link and the CAVIC address are added at the bottom automatically.</small>
+        </label>
+        <div className="editor-grid">
+          <label className="field">
+            Button text (optional)
+            <input value={draft.buttonLabel} onChange={change("buttonLabel")} maxLength={60} placeholder="Buy tickets" />
+          </label>
+          <label className="field">
+            Button link
+            <input value={draft.buttonLink} onChange={change("buttonLink")} maxLength={500} placeholder="https://www.cavicfestival.africa/tickets" />
+          </label>
+        </div>
+        {error && <p role="alert" className="notice error">{error}</p>}
+        {message && <p role="status" className="notice success">{message}</p>}
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button className="button secondary" disabled={!emailReady || !complete || !!busy} onClick={() => send(true)}>
+            {busy === "test" ? "Sending test…" : "Send me a test"}
+          </button>
+          {!confirming ? (
+            <button className="button" disabled={!emailReady || !complete || !count || !!busy} onClick={() => setConfirming(true)}>
+              Send to {count} {count === 1 ? "person" : "people"}
+            </button>
+          ) : (
+            <>
+              <button className="button" disabled={!!busy} onClick={() => send(false)}>
+                {busy === "all" ? "Sending…" : `Yes, send to ${count} now`}
+              </button>
+              <button className="button secondary" disabled={!!busy} onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+            </>
+          )}
+        </div>
+        {confirming && (
+          <p className="muted" style={{ margin: 0 }}>
+            A sent newsletter can’t be recalled. Send yourself a test first if you haven’t.
+          </p>
+        )}
+      </div>
+      {sent.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Sent</th>
+                <th>Subject</th>
+                <th>Recipients</th>
+                <th>By</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sent.map((n) => (
+                <tr key={n.id}>
+                  <td>
+                    {new Date(n.sent_at).toLocaleString("en-NG", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                      timeZone: "Africa/Lagos",
+                    })}
+                  </td>
+                  <td>{n.subject}</td>
+                  <td>{n.recipients}</td>
+                  <td>{n.sent_by}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
 function MailingList({
   subscribers,
+  newsletters,
+  canSend,
+  emailReady,
   onSaved,
 }: {
   subscribers: DashboardData["subscribers"];
+  newsletters: DashboardData["newsletters"];
+  canSend: boolean;
+  emailReady: boolean;
   onSaved: (message: string) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
@@ -1909,6 +2063,8 @@ function MailingList({
     }
   }
   return (
+    <>
+    {canSend && <Newsletter count={subscribers.length} sent={newsletters} emailReady={emailReady} onSaved={onSaved} />}
     <section className="panel">
       <div className="panel-heading">
         <h2>
@@ -1920,8 +2076,8 @@ function MailingList({
       </div>
       <div style={{ padding: "18px 23px", display: "grid", gap: 14 }}>
       <p className="muted" style={{ margin: 0 }}>
-        People join from the sign-up boxes on the home page and the 2027 page. Download the list to send a newsletter from an email
-        service. When someone asks to unsubscribe, remove them here.
+        People join from the sign-up boxes on the home page and the 2027 page. Every newsletter has an unsubscribe link; people
+        who use it leave this list the next time a newsletter is sent. If someone asks you directly, remove them here.
       </p>
       {error && <p role="alert" className="notice error">{error}</p>}
       {subscribers.length > 0 && (
@@ -1966,6 +2122,7 @@ function MailingList({
         </>
       )}
     </section>
+    </>
   );
 }
 function Team({

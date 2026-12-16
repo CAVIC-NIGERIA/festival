@@ -6,6 +6,7 @@ import type { User } from "./http";
 import { paymentsReady } from "./paystack";
 import { emailReady } from "./email";
 import { subscribers as mailingList, type Subscriber } from "./subscribers";
+import { newsletters as sentNewsletters, type Newsletter } from "./newsletter";
 import {
   bookingOpen,
   type Order,
@@ -35,6 +36,7 @@ export async function dashboardData(user: User) {
       promos: [] as PromoCode[],
       staff: [] as StaffMember[],
       subscribers: [] as Subscriber[],
+      newsletters: [] as Newsletter[],
       stats: { revenue: 0, tickets: 0, comps: 0, reviews: 0, checkedIn: 0 },
       setup,
     };
@@ -84,6 +86,7 @@ export async function dashboardData(user: User) {
     promos,
     staff,
     subscribers: await mailingList(),
+    newsletters: await sentNewsletters(),
     stats: { ...totals, reviews: totals.reviews || 0, checkedIn },
     setup,
   };
