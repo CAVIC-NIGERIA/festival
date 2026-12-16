@@ -78,9 +78,9 @@ Hosted production database connectivity and organiser authentication have been v
 
 Added on branch `ticketing-2027`; all of it is managed from `/dashboard`, no code needed.
 
-- **Cavic 2027 draft.** On first run the database gains a private draft, `cavic-2027` (4–6 November 2027): day passes ₦10,000 and student day passes ₦5,000 for each day (300 and 150 per day), and a VIP pass for all three days at ₦30,000 (60). Review it under Events & tickets and publish when sales should open. Its public page is `/events/cavicfestival2027`.
+- **Cavic 2027 draft.** On first run the database gains a private draft, `cavic-2027` (4–6 November 2027): day passes ₦10,000 and student day passes ₦5,000 for each day (300 and 150 per day), and a VIP pass for all three days at ₦30,000 (60). Review it under Events & tickets and publish when sales should open. Its public page is `/2027` (`/events/cavicfestival2027` redirects there). Until it is published, the public sees "Tickets opening soon" and only signed-in organisers see the passes and prices. The page text is edited in `/cms` under "2027 promotion"; upload the 2027 poster there.
 - **Early-bird pricing.** Per event, a percentage and an end date (Event details → Early-bird pricing). 2027 starts with 20% off until 31 August 2027, 23:59 WAT. Full prices return automatically.
-- **Day passes.** A ticket type can be limited to one festival day ("Valid on"). Check-in refuses a day pass on any other day. Leave it empty for passes valid every day.
+- **Day passes.** A ticket type can be limited to one festival day ("Valid on"). Check-in refuses a day pass on any other day. Leave it empty for passes valid every day: on a multi-day event such as 2027, those passes (the VIP pass) admit once per festival day; any other ticket admits once.
 - **Promo codes.** Percentage codes per event, with an optional use limit and expiry, applied on top of early-bird prices. Buyers enter them at checkout; the server re-prices every order.
 - **Guest (complimentary) tickets.** Orders & attendees → Add guest tickets. They use capacity, are emailed like normal tickets and admit at the door, but are excluded from sales figures.
 - **Refunds and cancellations.** Admins can refund a paid order in full through Paystack, or cancel tickets without a refund (for example when money was returned another way). Either way the tickets stop working at once.
@@ -88,3 +88,5 @@ Added on branch `ticketing-2027`; all of it is managed from `/dashboard`, no cod
 - **Audit log.** Event saves, guest tickets, promo codes, refunds, cancellations and team changes are recorded in the `audit_log` table with who did them.
 
 Database changes are additive: new tables (`ticket_days`, `promo_codes`, `staff`, `audit_log`) and new columns on `events` and `orders` only, so the previous release keeps working against an upgraded database. Tests: `npm run test:ticketing` (32 tests).
+
+**Preview deployments.** Every Vercel preview deployment runs in safe preview mode: a temporary database, no payments, no email and no CMS editing. Set `TICKETING_PREVIEW=off` only on a preview environment that has its own separate database and credentials.

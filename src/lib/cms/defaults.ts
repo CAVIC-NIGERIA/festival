@@ -3,6 +3,7 @@ import festivals from "@/app/data/festivals.json";
 import workshops from "@/app/data/workshops.json";
 import festival2025 from "@/app/data/2025.json";
 import festival2026 from "@/app/data/2026.json";
+import festival2027 from "@/app/data/2027.json";
 import workshop2026 from "@/app/data/2026-workshop.json";
 import { fieldKind, isImage, isLink, listItemSamples, type ContentValue, type EditorEntry } from "./model";
 
@@ -11,11 +12,14 @@ const { sponsors, gallery, ...homeContent } = home;
 export const defaults = {
     home: {
         ...homeContent,
-        eventDate: "2026-11-05T09:00:00.000Z",
+        heroTitle: "Welcome to Cavic Festival 2027",
+        // Upload the 2027 poster in /cms; until then the hero shows the logo.
+        heroImage: "",
+        eventDate: "2027-11-04T09:00:00.000Z",
         heroImageAlt: "Tech Festival Hero",
-        heroNotice: "Tickets Available",
-        heroButton: "Get Tickets",
-        heroLink: "/2026#tickets",
+        heroNotice: "Save the date",
+        heroButton: "Cavic 2027",
+        heroLink: "/2027",
         workshopImage: "/images/cavic/wsp-Q3bmGzyW.jpg",
         workshopImageAlt: "Workshop preview",
         workshopLink: "/workshop/2024",
@@ -32,6 +36,7 @@ export const defaults = {
     "archive:workshop:2026": workshops["2026"],
     "edition:2025": festival2025,
     "edition:2026": festival2026,
+    "edition:2027": festival2027,
     "edition:workshop:2026": workshop2026,
 };
 
@@ -44,6 +49,7 @@ const siteEntries = [
     ["gallery", "Gallery photos", "/gallery"],
 ] as const;
 const editionEntries = [
+    ["edition:2027", "2027 promotion", "/2027"],
     ["edition:2026", "2026 promotion", "/2026"],
     ["edition:2025", "2025 promotion", "/2025"],
     ["edition:workshop:2026", "2026 workshop", "/workshop/2026"],

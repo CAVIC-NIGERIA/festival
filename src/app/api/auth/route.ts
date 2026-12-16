@@ -12,7 +12,6 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    await rateLimit("admin-login", 10, 15 * 60000);
     const data = z
       .object({
         email: z.string().email().max(200),
@@ -20,6 +19,12 @@ export async function POST(request: Request) {
       })
       .parse(await readJson(request));
     const email = data.email.toLowerCase();
+    // Limit guesses per account and per network, so one person (or an
+    // attacker) cannot lock the whole door team out on festival morning.
+    const ip =
+      request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+    await rateLimit(`admin-login:${email}`, 10, 15 * 60000);
+    await rateLimit(`admin-login-ip:${ip}`, 30, 15 * 60000);
     let session: string | undefined;
     if (email === process.env.ADMIN_EMAIL?.toLowerCase()) {
       if (passwordMatches(data.password)) session = makeSession();

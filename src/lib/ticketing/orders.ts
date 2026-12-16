@@ -13,6 +13,7 @@ import { checkoutSchema, compSchema, quoteSchema } from "./validation";
 import {
   bookingOpen,
   dayLabel,
+  everyDayPass,
   lagosDay,
   type Event,
   type Order,
@@ -310,20 +311,32 @@ export async function checkIn(token: string, selectedEventId: string) {
       | undefined;
     if (!ticket || ticket.voided || ticket.status !== "paid")
       throw new Error("This ticket is not valid for entry.");
-    const validOn = JSON.parse(ticket.snapshot).validOn as string | undefined;
+    const snapshot = JSON.parse(ticket.snapshot) as {
+      validOn?: string;
+      startsAt?: string;
+      endsAt?: string;
+    };
+    const validOn = snapshot.validOn;
     if (validOn && validOn !== lagosDay())
       throw new Error(
         `This day pass is for ${dayLabel(validOn)}, not today.`,
       );
-    if (ticket.checked_in_at)
+    // A pass for every day of a multi-day event (such as the 2027 VIP pass)
+    // admits once per festival day; every other ticket admits once.
+    const previous = ticket.checked_in_at;
+    if (
+      previous &&
+      (!everyDayPass(snapshot) || lagosDay(previous) === lagosDay())
+    )
       throw new Error(
-        `Already checked in at ${new Date(ticket.checked_in_at).toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos" })}.`,
+        `Already checked in${everyDayPass(snapshot) ? " today" : ""} at ${new Date(previous).toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos" })}.`,
       );
-    await db()
+    const claimed = await db()
       .prepare(
-        "UPDATE tickets SET checked_in_at=? WHERE id=? AND checked_in_at IS NULL",
+        "UPDATE tickets SET checked_in_at=? WHERE id=? AND checked_in_at IS ?",
       )
-      .run(Date.now(), parsed.id);
+      .run(Date.now(), parsed.id, previous);
+    if (!claimed.changes) throw new Error("Already checked in.");
     return {
       name: ticket.name,
       ticketName: JSON.parse(ticket.snapshot).ticketName,

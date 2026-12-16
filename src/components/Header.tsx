@@ -37,9 +37,10 @@ const Header = ({ editions }: { editions: EditionNavigation }) => {
     const navItems = [
         ...(editions.promos.length ? [{
             name: "Editions", href: "#", dropdown: true,
-            subItems: [...editions.promos, { name: "2026", href: "/2026" }, { name: "2025", href: "/2025" }]
+            subItems: [...editions.promos.filter(promo => !["2027", "2026", "2025"].includes(promo.name)),
+                { name: "2027", href: "/2027" }, { name: "2026", href: "/2026" }, { name: "2025", href: "/2025" }]
                 .sort((a, b) => b.name.localeCompare(a.name)),
-        }] : [{ name: "2026", href: "/2026" }]),
+        }] : [{ name: "2027", href: "/2027" }]),
         { name: "Gallery", href: "/gallery" },
         {
             name: "Festival",

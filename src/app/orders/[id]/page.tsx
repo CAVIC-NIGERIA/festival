@@ -4,7 +4,14 @@ import { orderById, orderTickets } from "@/lib/ticketing/db";
 import { validOrderToken, qrToken } from "@/lib/ticketing/security";
 import { Brand } from "@/components/ticketing/brand";
 import { OrderStatus, PrintButton } from "@/components/ticketing/order-status";
-import { dayLabel, eventDate, money } from "@/lib/ticketing/types";
+import {
+  dayLabel,
+  eventDate,
+  eventPage,
+  everyDayPass,
+  lagosDay,
+  money,
+} from "@/lib/ticketing/types";
 export const dynamic = "force-dynamic";
 export const metadata = {
   title: "Your tickets — Cavic Festival",
@@ -36,7 +43,7 @@ export default async function OrderPage({
     <div className="cavic-ticketing order-page">
       <div className="order-top">
         <Brand />
-        <a href="/2026#tickets">Back to festival →</a>
+        <a href={eventPage({ id: order.event_id })}>Back to festival →</a>
       </div>
       <span className="eyebrow">
         {order.status === "paid" ? "YOU’RE ON THE LIST" : "YOUR ORDER"}
@@ -100,11 +107,20 @@ export default async function OrderPage({
                       <strong>Valid on {dayLabel(snapshot.validOn)} only</strong>
                     </p>
                   )}
+                  {everyDayPass(snapshot) && (
+                    <p>
+                      <strong>Valid on every festival day</strong>
+                    </p>
+                  )}
                   <span className="pill">
                     {ticket.voided
                       ? "Voided"
-                      : ticket.checked_in_at
-                        ? "Checked in"
+                      : ticket.checked_in_at &&
+                          (!everyDayPass(snapshot) ||
+                            lagosDay(ticket.checked_in_at) === lagosDay())
+                        ? everyDayPass(snapshot)
+                          ? "Checked in today"
+                          : "Checked in"
                         : "Ready for entry"}
                   </span>
                 </div>

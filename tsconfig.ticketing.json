@@ -10,6 +10,7 @@
     "src/components/ticketing/**/*.tsx",
     "src/components/SiteAnalytics.tsx",
     "src/app/2026/**/*.tsx",
+    "src/app/2027/**/*.tsx",
     "src/app/actions/contact.ts",
     "src/app/dashboard/**/*.tsx",
     "src/app/login/**/*.tsx",
