@@ -669,3 +669,39 @@ test("contacts import from a pasted table: new, existing, opted-out and invalid 
   assert.equal((await subscribers()).find((s) => s.email === "new@example.com")!.name, "New Person");
   await assert.rejects(() => importSubscribers("name\nNo Email", "admin@example.com"), /email/);
 });
+test("owner recovery: one-time code sets a new password and signs old owner sessions out", async () => {
+  const { recoverOwner, ownerPasswordOk, ownerSessionVersion, recoveryOpen } =
+    await import("../src/lib/ticketing/owner-recovery");
+  const { hashPassword, readSession } = await import("../src/lib/ticketing/security");
+  process.env.ADMIN_PASSWORD = "the-old-owner-password";
+  const recovery = { hash: hashPassword("ABCDE-FGHJK-LMNPQ"), expires: new Date(Date.now() + 3600000).toISOString() };
+  assert.equal(recoveryOpen(null), false);
+  assert.equal(recoveryOpen({ ...recovery, expires: new Date(Date.now() - 1000).toISOString() }), false);
+  await assert.rejects(recoverOwner("ABCDE-FGHJK-LMNPQ", "short", "1.1.1.1", recovery), /12 characters/);
+  await assert.rejects(recoverOwner("WRONG-CODE", "a-brand-new-password", "1.1.1.2", recovery), /not right/);
+  await assert.rejects(
+    recoverOwner("ABCDE-FGHJK-LMNPQ", "a-brand-new-password", "1.1.1.3", { ...recovery, expires: new Date(Date.now() - 1000).toISOString() }),
+    /no valid recovery code/,
+  );
+  const oldSession = readSession(makeSession(undefined, await ownerSessionVersion()));
+  assert.equal(oldSession?.kind, "owner");
+  const result = await recoverOwner(" ABCDE-FGHJK-LMNPQ ", "a-brand-new-password", "1.1.1.4", recovery);
+  assert.equal(result.email, "admin@example.com");
+  assert.equal(await ownerPasswordOk("a-brand-new-password"), true);
+  assert.equal(await ownerPasswordOk("the-old-owner-password"), false);
+  assert.notEqual(await ownerSessionVersion(), oldSession?.kind === "owner" ? oldSession.ov : -1);
+  await assert.rejects(recoverOwner("ABCDE-FGHJK-LMNPQ", "another-new-password", "1.1.1.5", recovery), /already been used/);
+  const row = await db().prepare("SELECT value FROM settings WHERE key='owner_password_hash'").get();
+  assert.match(String(row?.value), /^scrypt\$/);
+  assert.ok(!String(row?.value).includes("a-brand-new-password"));
+  const logged = await db().prepare("SELECT count(*) AS n FROM audit_log WHERE action='owner_password_recovered'").get();
+  assert.equal(Number(logged?.n), 1);
+});
+test("owner recovery stops after a few wrong guesses from one address", async () => {
+  const { recoverOwner } = await import("../src/lib/ticketing/owner-recovery");
+  const { hashPassword } = await import("../src/lib/ticketing/security");
+  const recovery = { hash: hashPassword("ABCDE-FGHJK-LMNPQ"), expires: new Date(Date.now() + 3600000).toISOString() };
+  for (let i = 0; i < 5; i++)
+    await assert.rejects(recoverOwner(`GUESS-${i}`, "a-brand-new-password", "9.9.9.9", recovery), /not right/);
+  await assert.rejects(recoverOwner("ABCDE-FGHJK-LMNPQ", "a-brand-new-password", "9.9.9.9", recovery), /Too many attempts/);
+});

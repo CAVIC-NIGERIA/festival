@@ -4,9 +4,9 @@ import { failure, readJson, sameOrigin, HttpError } from "@/lib/ticketing/http";
 import {
   appUrl,
   makeSession,
-  passwordMatches,
   staffPasswordMatches,
 } from "@/lib/ticketing/security";
+import { ownerPasswordOk, ownerSessionVersion } from "@/lib/ticketing/owner-recovery";
 import { db, rateLimit } from "@/lib/ticketing/db";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
@@ -27,7 +27,8 @@ export async function POST(request: Request) {
     await rateLimit(`admin-login-ip:${ip}`, 30, 15 * 60000);
     let session: string | undefined;
     if (email === process.env.ADMIN_EMAIL?.toLowerCase()) {
-      if (passwordMatches(data.password)) session = makeSession();
+      if (await ownerPasswordOk(data.password))
+        session = makeSession(undefined, await ownerSessionVersion());
     } else {
       const staff = (await db()
         .prepare(

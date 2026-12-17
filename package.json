@@ -14,7 +14,8 @@
     "test:cms": "tsx --test tests/cms.test.ts",
     "prebuild": "node scripts/cms-image-index.mjs",
     "predev": "node scripts/cms-image-index.mjs",
-    "test:cms:http": "tsx --test tests/cms-http.test.ts"
+    "test:cms:http": "tsx --test tests/cms-http.test.ts",
+    "owner-recovery-code": "node scripts/owner-recovery-code.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.17.0",

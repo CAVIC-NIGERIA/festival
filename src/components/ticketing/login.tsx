@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 export function Login({ configured }: { configured: boolean }) {
   const router = useRouter();
@@ -67,7 +68,8 @@ export function Login({ configured }: { configured: boolean }) {
         </p>
       )}
       <small className="muted">
-        Access is restricted to the event organiser.
+        Access is restricted to the event organiser.{" "}
+        <Link href="/login/reset">Forgot password?</Link>
       </small>
     </form>
   );
