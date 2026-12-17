@@ -17,8 +17,8 @@ import { hashPassword, passwordMatches, staffPasswordMatches } from "./security"
  * privately. Set `ownerRecovery` to null when no code should be valid.
  */
 export const ownerRecovery: { hash: string; expires: string } | null = {
-  hash: "scrypt$We4LhHV6Nb9MWekPeT_iKQ$2EO2yk6RXNlm9qTbyVFYi7PIH_KxOrc-ncDK3c2ghs4IrVO3MaahOrnClsk__wLhBW9_k_2cLTKsYX2UKa907A",
-  expires: "2026-12-18T12:31:40.221Z",
+  hash: "scrypt$CyznnFyRRgTVhcEoiPrIRw$rHmg84g52X7zE7XUooKYPw0BdlceQ7lmQ1nxdlNwa9A1lFbc3o9MHjZ022y9sLd81gmfPl7yXmQgyNXsp9eXuA",
+  expires: "2026-12-18T12:47:40.183Z",
 };
 
 const PASSWORD_KEY = "owner_password_hash";
