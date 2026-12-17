@@ -46,7 +46,7 @@ export default async function TicketsPage() {
             <section className="sec" id="shop" aria-label="Choose your tickets">
                 <div className="cavic-ticketing">
                     {event ? (
-                        <Checkout event={event} ready={paymentsReady()} deliveryReady={emailReady()} />
+                        <Checkout event={event} ready={paymentsReady()} deliveryReady={await emailReady()} />
                     ) : (
                         <div className="booking-card">
                             <span className="eyebrow">CAVIC FESTIVAL 2027</span>

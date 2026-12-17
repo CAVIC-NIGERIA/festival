@@ -19,7 +19,7 @@ export async function dashboardData(user: User) {
   const list = await events();
   const setup = {
     payments: paymentsReady(),
-    email: emailReady(),
+    email: await emailReady(),
     preview: ticketingPreview,
     database: ticketingPreview ? "Temporary preview database" : Boolean(
       process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL,

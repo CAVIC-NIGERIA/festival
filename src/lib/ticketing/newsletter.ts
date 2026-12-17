@@ -1,7 +1,7 @@
 import { Resend } from "resend";
 import { z } from "zod";
 import { audit, db, randomUUID } from "./db";
-import { emailReady } from "./email";
+import { emailReady, emailSender } from "./email";
 import { HttpError } from "./http";
 
 /**
@@ -26,14 +26,14 @@ let override: MailClient | undefined;
 export function useMailClient(client: MailClient | undefined) {
   override = client;
 }
-function client(): MailClient {
+async function client(): Promise<MailClient> {
   if (override) return override;
-  if (!emailReady())
+  if (!(await emailReady()))
     throw new HttpError("Email sending is not set up yet. See Setup in the dashboard.", 503);
   return new Resend(process.env.RESEND_API_KEY);
 }
-export const newsletterReady = () => Boolean(override) || emailReady();
-const sender = () => process.env.NEWSLETTER_FROM || process.env.EMAIL_FROM || "";
+export const newsletterReady = async () => Boolean(override) || (await emailReady());
+const sender = async () => process.env.NEWSLETTER_FROM || (await emailSender());
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function check<T>(result: { data: T | null; error: { message: string } | null }, what: string): T {
   if (result.error || !result.data) throw new HttpError(`Resend could not ${what}: ${result.error?.message || "no response"}.`, 502);
@@ -58,7 +58,8 @@ async function segmentId(mail: MailClient) {
 }
 
 /** Adds (or re-adds after a fresh sign-up) one address to the Resend segment. */
-export async function syncContact(email: string, mail = client()) {
+export async function syncContact(email: string, mailClient?: MailClient) {
+  const mail = mailClient ?? (await client());
   const segment = await segmentId(mail);
   const row = await db().prepare("SELECT name FROM subscribers WHERE email=?").get(email);
   const [firstName, ...rest] = String(row?.name || "").trim().split(/\s+/);
@@ -74,7 +75,7 @@ export async function syncContact(email: string, mail = client()) {
 }
 /** Best effort, for sign-ups: never makes the website form fail. */
 export async function trySyncContact(email: string) {
-  if (!newsletterReady()) return;
+  if (!(await newsletterReady())) return;
   try {
     await syncContact(email);
   } catch (error) {
@@ -83,9 +84,9 @@ export async function trySyncContact(email: string) {
 }
 /** Removes an address from Resend too, when an organiser removes it from the list. */
 export async function forgetContact(email: string) {
-  if (!newsletterReady()) return;
+  if (!(await newsletterReady())) return;
   try {
-    const mail = client();
+    const mail = await client();
     await mail.contacts.remove({ email });
   } catch (error) {
     console.error("Mailing list removal failed", error instanceof Error ? error.message : error);
@@ -96,7 +97,8 @@ export async function forgetContact(email: string) {
  * Brings the two lists together before a send: people who unsubscribed through
  * Resend leave the local list, and local sign-ups not yet in Resend are added.
  */
-export async function syncList(mail = client(), deadline = Date.now() + 40000) {
+export async function syncList(mailClient?: MailClient, deadline = Date.now() + 40000) {
+  const mail = mailClient ?? (await client());
   const segment = await segmentId(mail);
   const unsubscribed: string[] = [];
   let after: string | undefined;
@@ -120,7 +122,7 @@ export async function syncList(mail = client(), deadline = Date.now() + 40000) {
 
 /** One step of copying the list to Resend, for the dashboard's progress display. */
 export async function prepareList() {
-  return syncList(client(), Date.now() + 40000);
+  return syncList(await client(), Date.now() + 40000);
 }
 
 export const newsletterSchema = z.object({
@@ -168,12 +170,13 @@ You are receiving this because you signed up for festival news at <a href="https
 }
 
 /** Sends one copy to the organiser, so they can check it before everyone gets it. */
-export async function sendTest(input: unknown, to: string, mail = client()) {
+export async function sendTest(input: unknown, to: string, mailClient?: MailClient) {
+  const mail = mailClient ?? (await client());
   const data = newsletterSchema.parse(input);
   const { html, text } = renderNewsletter(data, "https://www.cavicfestival.africa/festival-2027.html#updates");
   check(
     await mail.emails.send({
-      from: sender(),
+      from: await sender(),
       to: [to],
       replyTo: "submissions@cavicfestival.africa",
       subject: `[Test] ${data.subject}`,
@@ -185,7 +188,8 @@ export async function sendTest(input: unknown, to: string, mail = client()) {
 }
 
 /** Sends the newsletter to everyone on the list as a Resend Broadcast. */
-export async function sendNewsletter(input: unknown, actor: string, mail = client()) {
+export async function sendNewsletter(input: unknown, actor: string, mailClient?: MailClient) {
+  const mail = mailClient ?? (await client());
   const data = newsletterSchema.parse(input);
   const sync = await syncList(mail);
   if (sync.remaining > 0)
@@ -203,7 +207,7 @@ export async function sendNewsletter(input: unknown, actor: string, mail = clien
     await mail.broadcasts.create(
       {
         segmentId: await segmentId(mail),
-        from: sender(),
+        from: await sender(),
         replyTo: "submissions@cavicfestival.africa",
         subject: data.subject,
         html,

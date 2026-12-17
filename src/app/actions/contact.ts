@@ -1,6 +1,7 @@
 "use server";
 
 import { Resend } from "resend";
+import { emailSender } from "@/lib/ticketing/email";
 import { z } from "zod";
 
 
@@ -26,10 +27,11 @@ export async function sendEmail(prevState: any, formData: FormData) {
     const { name, email, message } = validatedFields.data;
 
     try {
-        if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) throw new Error("Email delivery is not configured.");
+        const from = await emailSender();
+        if (!process.env.RESEND_API_KEY || !from) throw new Error("Email delivery is not configured.");
         const resend = new Resend(process.env.RESEND_API_KEY);
         const { error } = await resend.emails.send({
-            from: process.env.EMAIL_FROM,
+            from,
             to: process.env.CONTACT_EMAIL || "submissions@cavicfestival.africa",
             subject: `New Contact Form Submission from ${name}`,
             text: `

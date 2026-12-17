@@ -33,7 +33,7 @@ export default async function EventPage({
       <Checkout
         event={event}
         ready={paymentsReady()}
-        deliveryReady={emailReady()}
+        deliveryReady={await emailReady()}
       />
     </div>
   );
