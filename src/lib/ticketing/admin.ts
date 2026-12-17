@@ -7,6 +7,7 @@ import { paymentsReady } from "./paystack";
 import { emailReady } from "./email";
 import { subscribers as mailingList, type Subscriber } from "./subscribers";
 import { newsletters as sentNewsletters, type Newsletter } from "./newsletter";
+import { ownerEmail } from "./owner-recovery";
 import {
   bookingOpen,
   type Order,
@@ -214,7 +215,10 @@ export async function savePromo(input: unknown, actor: string) {
 }
 export async function saveStaff(input: unknown, actor: string) {
   const staff = staffSchema.parse(input);
-  if (staff.email === process.env.ADMIN_EMAIL?.toLowerCase())
+  if (
+    staff.email === process.env.ADMIN_EMAIL?.toLowerCase() ||
+    staff.email === (await ownerEmail())
+  )
     throw new Error("That email is the festival owner account.");
   if (staff.password && staff.password.length < 12)
     throw new Error("Passwords need at least 12 characters.");

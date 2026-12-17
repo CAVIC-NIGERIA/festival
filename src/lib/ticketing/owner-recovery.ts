@@ -24,6 +24,7 @@ export const ownerRecovery: { hash: string; expires: string } | null = {
 const PASSWORD_KEY = "owner_password_hash";
 const VERSION_KEY = "owner_session_version";
 const USED_KEY = "owner_recovery_used";
+const EMAIL_KEY = "owner_email";
 
 async function setting(key: string) {
   const row = await db().prepare("SELECT value FROM settings WHERE key=?").get(key);
@@ -37,6 +38,10 @@ async function setSetting(key: string, value: string) {
     .run(key, value);
 }
 
+/** The owner's sign-in email: the one chosen through recovery if there is one, otherwise ADMIN_EMAIL. */
+export async function ownerEmail() {
+  return ((await setting(EMAIL_KEY)) || process.env.ADMIN_EMAIL || "").toLowerCase();
+}
 /** The owner password: the one chosen through recovery if there is one, otherwise ADMIN_PASSWORD. */
 export async function ownerPasswordOk(input: string) {
   const stored = await setting(PASSWORD_KEY);
@@ -57,9 +62,8 @@ export async function recoverOwner(
   password: string,
   ip: string,
   recovery: { hash: string; expires: string } | null = ownerRecovery,
+  email?: string,
 ) {
-  if (!process.env.ADMIN_EMAIL)
-    throw new HttpError("Owner access has not been configured.", 400);
   // Few guesses from anyone, and very few overall: the code is long and random.
   await rateLimit(`owner-recovery-ip:${ip}`, 5, 15 * 60000);
   await rateLimit("owner-recovery", 20, 60 * 60000);
@@ -69,14 +73,20 @@ export async function recoverOwner(
     throw new HttpError("Choose a password of at least 12 characters.", 400);
   if (!staffPasswordMatches(code.trim(), recovery.hash))
     throw new HttpError("That recovery code is not right.", 401);
+  const newEmail = (email?.trim() || (await ownerEmail())).toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(newEmail) || newEmail.length > 200)
+    throw new HttpError("Enter a valid email address for the owner.", 400);
+  if (await db().prepare("SELECT 1 FROM staff WHERE email=?").get(newEmail))
+    throw new HttpError("A team member already uses that email. Choose another one for the owner.", 400);
   return atomic(async () => {
     if ((await setting(USED_KEY)) === recovery.hash)
       throw new HttpError("That recovery code has already been used.", 400);
     const version = Date.now();
     await setSetting(USED_KEY, recovery.hash);
     await setSetting(PASSWORD_KEY, hashPassword(password));
+    await setSetting(EMAIL_KEY, newEmail);
     await setSetting(VERSION_KEY, String(version));
-    await audit("owner", "owner_password_recovered", { ip });
-    return { email: process.env.ADMIN_EMAIL!, version };
+    await audit("owner", "owner_password_recovered", { ip, email: newEmail });
+    return { email: newEmail, version };
   });
 }

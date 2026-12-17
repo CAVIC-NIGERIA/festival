@@ -19,7 +19,11 @@ export function ResetPassword({ open }: { open: boolean }) {
       const response = await fetch("/api/auth/recover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: form.get("code"), password: form.get("password") }),
+        body: JSON.stringify({
+          code: form.get("code"),
+          email: form.get("email"),
+          password: form.get("password"),
+        }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
@@ -51,7 +55,7 @@ export function ResetPassword({ open }: { open: boolean }) {
       {open ? (
         <p className="muted">
           Enter the one-time recovery code from your web developer, then choose
-          a new password for the owner account.
+          the owner account’s email and a new password.
         </p>
       ) : (
         <p className="notice">
@@ -62,6 +66,11 @@ export function ResetPassword({ open }: { open: boolean }) {
       <label className="field">
         Recovery code
         <input name="code" autoComplete="off" spellCheck={false} required disabled={!open} />
+      </label>
+      <label className="field">
+        Owner email
+        <input name="email" type="email" autoComplete="username" maxLength={200} required disabled={!open} />
+        <small>You’ll sign in with this email from now on.</small>
       </label>
       <label className="field">
         New password

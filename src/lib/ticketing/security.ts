@@ -74,18 +74,19 @@ export type SessionData =
   | { kind: "owner"; email: string; ov: number; expires: number }
   | { kind: "staff"; sid: string; v: number; expires: number };
 /**
- * The owner signs in with ADMIN_EMAIL; staff sessions name their account.
+ * The owner signs in with ADMIN_EMAIL (or the email chosen through recovery); staff sessions name their account.
  * Owner sessions carry the owner session version, so a password recovery
  * signs out every owner session issued before it.
  */
 export function makeSession(
   staff?: { id: string; session_version: number },
   ownerVersion = 0,
+  ownerEmail = process.env.ADMIN_EMAIL,
 ) {
   const expires = Date.now() + 12 * 3600000;
   const data = staff
     ? { kind: "staff", sid: staff.id, v: staff.session_version, expires }
-    : { email: process.env.ADMIN_EMAIL, ov: ownerVersion, expires };
+    : { email: ownerEmail?.toLowerCase(), ov: ownerVersion, expires };
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
   return `${payload}.${signature(`session:${payload}`, "AUTH_SECRET")}`;
 }
@@ -104,7 +105,8 @@ export function readSession(value?: string): SessionData | undefined {
     if (!(data.expires > Date.now())) return undefined;
     if (data.kind === "staff" && typeof data.sid === "string")
       return { kind: "staff", sid: data.sid, v: Number(data.v), expires: data.expires };
-    if (data.email && data.email === process.env.ADMIN_EMAIL)
+    // The owner's email and session version are checked against the database in currentUser.
+    if (data.kind !== "staff" && typeof data.email === "string" && data.email)
       return { kind: "owner", email: data.email, ov: Number(data.ov) || 0, expires: data.expires };
     return undefined;
   } catch {
