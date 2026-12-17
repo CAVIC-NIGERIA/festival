@@ -713,44 +713,55 @@ test("owner recovery stops after a few wrong guesses from one address", async ()
     await assert.rejects(recoverOwner(`GUESS-${i}`, "a-brand-new-password", "9.9.9.9", recovery), /not right/);
   await assert.rejects(recoverOwner("ABCDE-FGHJK-LMNPQ", "a-brand-new-password", "9.9.9.9", recovery), /Too many attempts/);
 });
-test("email setup from the dashboard: domain check, verify, and a sender saved only once verified", async () => {
-  const { emailSetup, verifyEmailDomain, saveEmailSender, useEmailFetch } = await import("../src/lib/ticketing/email-setup");
+test("email setup from the dashboard: add, verify, and a sender saved only on a verified domain", async () => {
+  const { emailSetup, verifyEmailDomain, saveEmailSender, addEmailDomain, useEmailFetch } = await import("../src/lib/ticketing/email-setup");
   const { emailReady, emailSender } = await import("../src/lib/ticketing/email");
   const saved = { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM };
   process.env.RESEND_API_KEY = "re_test_key";
   delete process.env.EMAIL_FROM;
-  let status = "pending";
+  const domains: Record<string, { id: string; name: string; status: string }> = {
+    d1: { id: "d1", name: "mail.cavicfestival.africa", status: "verified" },
+  };
   const calls: string[] = [];
   useEmailFetch((async (url: string, init?: RequestInit) => {
-    calls.push(`${init?.method || "GET"} ${url}`);
-    const body = url.endsWith("/domains")
-      ? { data: [{ id: "d1", name: "mail.cavicfestival.africa" }] }
-      : url.endsWith("/verify")
-        ? { object: "domain", id: "d1" }
-        : { id: "d1", name: "mail.cavicfestival.africa", status, records: [{ record: "DKIM", name: "resend._domainkey.mail", type: "TXT", status }] };
+    const method = init?.method || "GET";
+    calls.push(`${method} ${url}`);
+    const path = url.replace("https://api.resend.com", "");
+    let body: unknown;
+    if (path === "/domains" && method === "POST") {
+      const { name } = JSON.parse(String(init?.body));
+      domains.d2 = { id: "d2", name, status: "not_started" };
+      body = domains.d2;
+    } else if (path === "/domains") body = { data: Object.values(domains) };
+    else if (path.endsWith("/verify")) body = { id: path.split("/")[2] };
+    else {
+      const d = domains[path.split("/")[2]];
+      body = { ...d, records: [{ record: "DKIM", name: "resend._domainkey", type: "TXT", status: d.status, value: "p=KEY" }, { record: "SPF", name: "send", type: "MX", status: d.status, value: "feedback-smtp.eu-west-1.amazonses.com", priority: 10 }] };
+    }
     return new Response(JSON.stringify(body), { status: 200 });
   }) as typeof fetch);
   try {
     assert.equal(await emailReady(), false);
     const first = await emailSetup();
-    assert.equal(first.domain?.status, "pending");
-    assert.equal(first.sender, "");
-    await assert.rejects(saveEmailSender({ name: "Cavic Festival", local: "tickets" }, "admin@example.com"), /hasn't verified/);
-    await verifyEmailDomain("admin@example.com");
-    assert.ok(calls.includes("POST https://api.resend.com/domains/d1/verify"));
-    status = "verified";
-    await assert.rejects(saveEmailSender({ name: "Cavic Festival", local: "bad address" }, "admin@example.com"), /letters, numbers/);
-    const done = await saveEmailSender({ name: 'Cavic "Festival" <x>', local: "Tickets" }, "admin@example.com");
-    assert.equal(done.sender, "Cavic Festival x <tickets@mail.cavicfestival.africa>");
-    assert.equal(await emailSender(), "Cavic Festival x <tickets@mail.cavicfestival.africa>");
+    assert.deepEqual(first.domains.map((d) => [d.name, d.domain?.status ?? null]), [["cavicfestival.africa", null], ["mail.cavicfestival.africa", "verified"]]);
+    await assert.rejects(addEmailDomain({ domain: "example.com" }, "admin@example.com"), /can't be used/);
+    const added = await addEmailDomain({ domain: "cavicfestival.africa" }, "admin@example.com");
+    assert.equal(added.domains[0].domain?.status, "not_started");
+    assert.equal(added.domains[0].domain?.records[1].priority, 10);
+    await assert.rejects(saveEmailSender({ name: "Cavic Festival", local: "tickets", domain: "cavicfestival.africa" }, "admin@example.com"), /hasn't verified/);
+    await verifyEmailDomain({ domain: "cavicfestival.africa" }, "admin@example.com");
+    assert.ok(calls.includes("POST https://api.resend.com/domains/d2/verify"));
+    domains.d2.status = "verified";
+    await assert.rejects(saveEmailSender({ name: "Cavic Festival", local: "bad address", domain: "cavicfestival.africa" }, "admin@example.com"), /letters, numbers/);
+    const done = await saveEmailSender({ name: 'Cavic "Festival" <x>', local: "Tickets", domain: "cavicfestival.africa" }, "admin@example.com");
+    assert.equal(done.sender, "Cavic Festival x <tickets@cavicfestival.africa>");
+    assert.equal(await emailSender(), "Cavic Festival x <tickets@cavicfestival.africa>");
     assert.equal(await emailReady(), true);
     process.env.EMAIL_FROM = "Env Sender <env@mail.cavicfestival.africa>";
     assert.equal(await emailSender(), "Env Sender <env@mail.cavicfestival.africa>");
     await assert.rejects(saveEmailSender({ name: "A", local: "b" }, "admin@example.com"), /server environment/);
-    // A key that may only send: the panel explains instead of failing.
     useEmailFetch((async () => new Response(JSON.stringify({ name: "restricted_api_key", message: "This API key is restricted to only send emails" }), { status: 401 })) as typeof fetch);
-    const restricted = await emailSetup();
-    assert.match(String(restricted.problem), /may only send/);
+    assert.match(String((await emailSetup()).problem), /may only send/);
   } finally {
     useEmailFetch(undefined);
     if (saved.key === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = saved.key;

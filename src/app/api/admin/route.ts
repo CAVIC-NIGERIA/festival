@@ -21,7 +21,7 @@ import {
 import { z } from "zod";
 import { importSubscribers, removeSubscriber } from "@/lib/ticketing/subscribers";
 import { prepareList, sendNewsletter, sendTest } from "@/lib/ticketing/newsletter";
-import { emailSetup, saveEmailSender, verifyEmailDomain } from "@/lib/ticketing/email-setup";
+import { addEmailDomain, emailSetup, saveEmailSender, verifyEmailDomain } from "@/lib/ticketing/email-setup";
 export const runtime = "nodejs";
 // Sending a newsletter first copies any new sign-ups to Resend.
 export const maxDuration = 60;
@@ -104,7 +104,11 @@ export async function POST(request: Request) {
     }
     if (data.action === "verify_email_domain") {
       const user = await requireRole("admin");
-      return Response.json(await verifyEmailDomain(user.email));
+      return Response.json(await verifyEmailDomain(data, user.email));
+    }
+    if (data.action === "add_email_domain") {
+      const user = await requireRole("admin");
+      return Response.json(await addEmailDomain(data, user.email));
     }
     if (data.action === "save_email_sender") {
       const user = await requireRole("admin");
