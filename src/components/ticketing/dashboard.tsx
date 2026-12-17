@@ -741,6 +741,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                       <span className="status published">Connected</span>
                     </div>
                   </section>
+                  <EmailSetupPanel onSaved={refresh} />
                   <section className="panel setup-guide">
                     <CircleHelp size={24} />
                     <h2>Before opening sales</h2>
@@ -1947,7 +1948,7 @@ function Newsletter({
       <div style={{ padding: "18px 23px", display: "grid", gap: 14 }}>
         {!emailReady && (
           <p className="notice">
-            Sending needs Resend set up first: verify the sending domain and set EMAIL_FROM (see Setup). You can still collect
+            Sending needs Resend set up first: verify the sending domain and save a sender under Setup → Email sending. You can still collect
             sign-ups and download the list.
           </p>
         )}
@@ -2364,5 +2365,144 @@ function Team({
         )}
       </section>
     </>
+  );
+}
+
+type EmailSetupInfo = {
+  key: boolean;
+  fromEnvironment: boolean;
+  sender: string;
+  domain: {
+    name: string;
+    status: string;
+    records: { record: string; name: string; type: string; status: string }[];
+  } | null;
+  problem?: string;
+};
+const emailStatusText: Record<string, string> = {
+  verified: "Verified",
+  pending: "Checking DNS",
+  not_started: "Not checked yet",
+  failed: "Check failed",
+  temporary_failure: "Temporarily failing",
+  partially_verified: "Partly verified",
+  partially_failed: "Partly failed",
+};
+/** Sets up ticket and newsletter email from the dashboard, without the server environment. */
+function EmailSetupPanel({ onSaved }: { onSaved: () => Promise<void> }) {
+  const [info, setInfo] = useState<EmailSetupInfo | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  async function run(body: object, label: string) {
+    setBusy(label);
+    setError("");
+    try {
+      setInfo(await api(body));
+      if (label === "save") await onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Please try again.");
+    } finally {
+      setBusy("");
+    }
+  }
+  useEffect(() => {
+    api({ action: "email_setup" }).then(setInfo, (e) =>
+      setError(e instanceof Error ? e.message : "Resend could not be reached."),
+    );
+  }, []);
+  const verified = info?.domain?.status === "verified";
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Email sending</h2>
+        <Mail size={19} />
+      </div>
+      <div style={{ padding: "18px 23px 20px", display: "grid", gap: 14 }}>
+        {!info && !error && <p className="muted">Checking with Resend…</p>}
+        {info && (
+          <>
+            <div className="connection" style={{ padding: 0, border: 0 }}>
+              <span>
+                <strong>Sending domain</strong>
+                <small>
+                  {info.domain?.name || "mail.cavicfestival.africa"}
+                  {info.domain && ` · ${emailStatusText[info.domain.status] || info.domain.status}`}
+                </small>
+              </span>
+              <span className={`status ${verified ? "published" : "draft"}`}>
+                {verified ? "Verified" : "Not yet"}
+              </span>
+            </div>
+            {info.domain && !verified && (
+              <ul className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+                {info.domain.records.map((r) => (
+                  <li key={r.record + r.name + r.type}>
+                    {r.type} {r.name}: {emailStatusText[r.status] || r.status}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="connection" style={{ padding: 0, border: 0 }}>
+              <span>
+                <strong>Sender</strong>
+                <small>{info.sender || "Not set yet"}</small>
+              </span>
+              <span className={`status ${info.sender ? "published" : "draft"}`}>
+                {info.sender ? "Set" : "Needs setup"}
+              </span>
+            </div>
+            {info.problem && <p className="notice">{info.problem}</p>}
+            {info.key && !verified && (
+              <div>
+                <button
+                  className="button secondary"
+                  disabled={!!busy}
+                  onClick={() => run({ action: "verify_email_domain" }, "verify")}
+                >
+                  {busy === "verify" ? "Checking…" : "Check now"}
+                </button>
+                <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+                  Asks Resend to look for the DNS records again. New records can take up
+                  to a few hours to be seen.
+                </p>
+              </div>
+            )}
+            {verified && !info.fromEnvironment && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  run(
+                    { action: "save_email_sender", name: f.get("name"), local: f.get("local") },
+                    "save",
+                  );
+                }}
+                style={{ display: "grid", gap: 10 }}
+              >
+                <label className="field">
+                  Sender name
+                  <input name="name" defaultValue="Cavic Festival" maxLength={60} required />
+                </label>
+                <label className="field">
+                  Sender address
+                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <input name="local" defaultValue="tickets" maxLength={40} required style={{ flex: 1 }} />
+                    <small>@{info.domain?.name}</small>
+                  </span>
+                </label>
+                <button className="button" disabled={!!busy}>
+                  {busy === "save" ? "Saving…" : info.sender ? "Update sender" : "Save sender"}
+                </button>
+              </form>
+            )}
+          </>
+        )}
+        {error && (
+          <p role="alert" className="notice error">
+            {error}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }

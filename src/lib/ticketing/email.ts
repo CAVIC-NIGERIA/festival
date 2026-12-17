@@ -12,13 +12,22 @@ const escape = (value: string) =>
         c
       ]!,
   );
-export function emailReady() {
-  return !ticketingPreview && Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+/**
+ * The address emails are sent from: EMAIL_FROM in the server environment, or
+ * the one an admin saved under Setup once the Resend domain was verified.
+ */
+export async function emailSender() {
+  if (process.env.EMAIL_FROM) return process.env.EMAIL_FROM;
+  const row = await db().prepare("SELECT value FROM settings WHERE key='email_from'").get();
+  return row ? String(row.value) : "";
+}
+export async function emailReady() {
+  return !ticketingPreview && Boolean(process.env.RESEND_API_KEY && (await emailSender()));
 }
 export async function deliverTickets(id: string) {
   const order = await orderById(id);
   if (!order || order.status !== "paid") return;
-  if (!emailReady()) {
+  if (!(await emailReady())) {
     await db()
       .prepare(
         "UPDATE orders SET email_status='unconfigured' WHERE id=? AND email_status!='sent'",
@@ -55,7 +64,7 @@ export async function deliverTickets(id: string) {
         "Idempotency-Key": `cavic-order-${id}`,
       },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM,
+        from: await emailSender(),
         to: [order.email],
         subject: `Your tickets: ${snapshot.eventName}`,
         html: `<h1>You're on the list.</h1><p>Hi ${escape(order.name)}, your ${order.quantity} ticket(s) for <strong>${escape(snapshot.eventName)}</strong> are ready.</p><p><strong>${escape(snapshot.ticketName)}</strong>${snapshot.validOn ? `<br>Valid on ${escape(dayLabel(snapshot.validOn))} only` : ""}</p><p>${escape(eventDate(snapshot.startsAt, snapshot.endsAt))}<br>${escape(snapshot.venue)}, ${escape(snapshot.city)}</p><p><a href="${escape(orderUrl(id))}">View and print your tickets</a></p><p>QR codes are attached. Each admits one person${everyDayPass(snapshot) ? " once on each festival day" : " and can be used once"}.</p>`,
