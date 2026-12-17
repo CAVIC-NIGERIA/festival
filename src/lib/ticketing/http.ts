@@ -18,8 +18,13 @@ const rank: Record<Role, number> = { door: 1, manager: 2, admin: 3 };
 export async function currentUser(): Promise<User | undefined> {
   const session = readSession((await cookies()).get("cavic_session")?.value);
   if (!session) return undefined;
-  if (session.kind === "owner")
+  if (session.kind === "owner") {
+    const row = await db()
+      .prepare("SELECT value FROM settings WHERE key='owner_session_version'")
+      .get();
+    if (Number(row?.value || 0) !== session.ov) return undefined;
     return { id: "owner", email: session.email, name: "Festival owner", role: "admin" };
+  }
   const row = (await db()
     .prepare("SELECT id,email,name,role,active,session_version FROM staff WHERE id=?")
     .get(session.sid)) as unknown as

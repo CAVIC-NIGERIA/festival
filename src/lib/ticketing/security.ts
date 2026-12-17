@@ -71,14 +71,21 @@ export function staffPasswordMatches(input: string, stored: string) {
   return safeEqual(scryptSync(input, salt, 64).toString("base64url"), hash);
 }
 export type SessionData =
-  | { kind: "owner"; email: string; expires: number }
+  | { kind: "owner"; email: string; ov: number; expires: number }
   | { kind: "staff"; sid: string; v: number; expires: number };
-/** The owner signs in with ADMIN_EMAIL; staff sessions name their account. */
-export function makeSession(staff?: { id: string; session_version: number }) {
+/**
+ * The owner signs in with ADMIN_EMAIL; staff sessions name their account.
+ * Owner sessions carry the owner session version, so a password recovery
+ * signs out every owner session issued before it.
+ */
+export function makeSession(
+  staff?: { id: string; session_version: number },
+  ownerVersion = 0,
+) {
   const expires = Date.now() + 12 * 3600000;
   const data = staff
     ? { kind: "staff", sid: staff.id, v: staff.session_version, expires }
-    : { email: process.env.ADMIN_EMAIL, expires };
+    : { email: process.env.ADMIN_EMAIL, ov: ownerVersion, expires };
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
   return `${payload}.${signature(`session:${payload}`, "AUTH_SECRET")}`;
 }
@@ -98,7 +105,7 @@ export function readSession(value?: string): SessionData | undefined {
     if (data.kind === "staff" && typeof data.sid === "string")
       return { kind: "staff", sid: data.sid, v: Number(data.v), expires: data.expires };
     if (data.email && data.email === process.env.ADMIN_EMAIL)
-      return { kind: "owner", email: data.email, expires: data.expires };
+      return { kind: "owner", email: data.email, ov: Number(data.ov) || 0, expires: data.expires };
     return undefined;
   } catch {
     return undefined;
