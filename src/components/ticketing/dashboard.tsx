@@ -2368,15 +2368,16 @@ function Team({
   );
 }
 
+type EmailDomainInfo = {
+  name: string;
+  status: string;
+  records: { record: string; name: string; type: string; status: string; value: string; priority?: number }[];
+};
 type EmailSetupInfo = {
   key: boolean;
   fromEnvironment: boolean;
   sender: string;
-  domain: {
-    name: string;
-    status: string;
-    records: { record: string; name: string; type: string; status: string }[];
-  } | null;
+  domains: { name: string; domain: EmailDomainInfo | null }[];
   problem?: string;
 };
 const emailStatusText: Record<string, string> = {
@@ -2410,7 +2411,9 @@ function EmailSetupPanel({ onSaved }: { onSaved: () => Promise<void> }) {
       setError(e instanceof Error ? e.message : "Resend could not be reached."),
     );
   }, []);
-  const verified = info?.domain?.status === "verified";
+  const verifiedDomains = (info?.domains || [])
+    .filter((d) => d.domain?.status === "verified")
+    .map((d) => d.name);
   return (
     <section className="panel">
       <div className="panel-heading">
@@ -2421,27 +2424,58 @@ function EmailSetupPanel({ onSaved }: { onSaved: () => Promise<void> }) {
         {!info && !error && <p className="muted">Checking with Resend…</p>}
         {info && (
           <>
-            <div className="connection" style={{ padding: 0, border: 0 }}>
-              <span>
-                <strong>Sending domain</strong>
-                <small>
-                  {info.domain?.name || "mail.cavicfestival.africa"}
-                  {info.domain && ` · ${emailStatusText[info.domain.status] || info.domain.status}`}
-                </small>
-              </span>
-              <span className={`status ${verified ? "published" : "draft"}`}>
-                {verified ? "Verified" : "Not yet"}
-              </span>
-            </div>
-            {info.domain && !verified && (
-              <ul className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
-                {info.domain.records.map((r) => (
-                  <li key={r.record + r.name + r.type}>
-                    {r.type} {r.name}: {emailStatusText[r.status] || r.status}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {info.domains.map(({ name, domain }) => {
+              const ok = domain?.status === "verified";
+              return (
+                <div key={name} style={{ display: "grid", gap: 8 }}>
+                  <div className="connection" style={{ padding: 0, border: 0 }}>
+                    <span>
+                      <strong>{name}</strong>
+                      <small>
+                        {domain
+                          ? emailStatusText[domain.status] || domain.status
+                          : "Not added to Resend"}
+                      </small>
+                    </span>
+                    <span className={`status ${ok ? "published" : "draft"}`}>
+                      {ok ? "Verified" : "Not yet"}
+                    </span>
+                  </div>
+                  {domain && !ok && (
+                    <div style={{ fontSize: 12, overflowWrap: "anywhere" }} className="muted">
+                      DNS records for {name}:
+                      <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        {domain.records.map((r) => (
+                          <li key={r.record + r.name + r.type}>
+                            {r.type} <strong>{r.name}</strong>
+                            {r.priority !== undefined ? ` (priority ${r.priority})` : ""}: {r.value}{" "}
+                            · {emailStatusText[r.status] || r.status}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {info.key && !domain && (
+                    <button
+                      className="button secondary"
+                      disabled={!!busy}
+                      onClick={() => run({ action: "add_email_domain", domain: name }, `add-${name}`)}
+                    >
+                      {busy === `add-${name}` ? "Adding…" : `Add ${name} to Resend`}
+                    </button>
+                  )}
+                  {info.key && domain && !ok && (
+                    <button
+                      className="button secondary"
+                      disabled={!!busy}
+                      onClick={() => run({ action: "verify_email_domain", domain: name }, `verify-${name}`)}
+                    >
+                      {busy === `verify-${name}` ? "Checking…" : "Check now"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
             <div className="connection" style={{ padding: 0, border: 0 }}>
               <span>
                 <strong>Sender</strong>
@@ -2452,28 +2486,18 @@ function EmailSetupPanel({ onSaved }: { onSaved: () => Promise<void> }) {
               </span>
             </div>
             {info.problem && <p className="notice">{info.problem}</p>}
-            {info.key && !verified && (
-              <div>
-                <button
-                  className="button secondary"
-                  disabled={!!busy}
-                  onClick={() => run({ action: "verify_email_domain" }, "verify")}
-                >
-                  {busy === "verify" ? "Checking…" : "Check now"}
-                </button>
-                <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-                  Asks Resend to look for the DNS records again. New records can take up
-                  to a few hours to be seen.
-                </p>
-              </div>
-            )}
-            {verified && !info.fromEnvironment && (
+            {verifiedDomains.length > 0 && !info.fromEnvironment && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
                   run(
-                    { action: "save_email_sender", name: f.get("name"), local: f.get("local") },
+                    {
+                      action: "save_email_sender",
+                      name: f.get("name"),
+                      local: f.get("local"),
+                      domain: f.get("domain"),
+                    },
                     "save",
                   );
                 }}
@@ -2487,7 +2511,11 @@ function EmailSetupPanel({ onSaved }: { onSaved: () => Promise<void> }) {
                   Sender address
                   <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <input name="local" defaultValue="tickets" maxLength={40} required style={{ flex: 1 }} />
-                    <small>@{info.domain?.name}</small>
+                    <select name="domain" defaultValue={verifiedDomains[0]} key={verifiedDomains.join()}>
+                      {verifiedDomains.map((d) => (
+                        <option key={d} value={d}>@{d}</option>
+                      ))}
+                    </select>
                   </span>
                 </label>
                 <button className="button" disabled={!!busy}>
@@ -2495,6 +2523,10 @@ function EmailSetupPanel({ onSaved }: { onSaved: () => Promise<void> }) {
                 </button>
               </form>
             )}
+            <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+              After adding DNS records, Check now asks Resend to look again. New records
+              can take up to a few hours to be seen.
+            </p>
           </>
         )}
         {error && (
