@@ -6,7 +6,7 @@ import {
   makeSession,
   staffPasswordMatches,
 } from "@/lib/ticketing/security";
-import { ownerPasswordOk, ownerSessionVersion } from "@/lib/ticketing/owner-recovery";
+import { ownerEmail, ownerPasswordOk, ownerSessionVersion } from "@/lib/ticketing/owner-recovery";
 import { db, rateLimit } from "@/lib/ticketing/db";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
@@ -26,9 +26,10 @@ export async function POST(request: Request) {
     await rateLimit(`admin-login:${email}`, 10, 15 * 60000);
     await rateLimit(`admin-login-ip:${ip}`, 30, 15 * 60000);
     let session: string | undefined;
-    if (email === process.env.ADMIN_EMAIL?.toLowerCase()) {
+    const owner = await ownerEmail();
+    if (owner && email === owner) {
       if (await ownerPasswordOk(data.password))
-        session = makeSession(undefined, await ownerSessionVersion());
+        session = makeSession(undefined, await ownerSessionVersion(), owner);
     } else {
       const staff = (await db()
         .prepare(

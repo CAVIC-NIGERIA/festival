@@ -685,8 +685,16 @@ test("owner recovery: one-time code sets a new password and signs old owner sess
   );
   const oldSession = readSession(makeSession(undefined, await ownerSessionVersion()));
   assert.equal(oldSession?.kind, "owner");
-  const result = await recoverOwner(" ABCDE-FGHJK-LMNPQ ", "a-brand-new-password", "1.1.1.4", recovery);
-  assert.equal(result.email, "admin@example.com");
+  await db().prepare("INSERT INTO staff (id,email,name,role,password_hash,active,session_version,created_at) VALUES ('s1','door@example.com','Door','door','x',1,1,0)").run();
+  await assert.rejects(
+    recoverOwner("ABCDE-FGHJK-LMNPQ", "a-brand-new-password", "1.1.1.6", recovery, "door@example.com"),
+    /team member already uses/,
+  );
+  await assert.rejects(recoverOwner("ABCDE-FGHJK-LMNPQ", "a-brand-new-password", "1.1.1.7", recovery, "not-an-email"), /valid email/);
+  const result = await recoverOwner(" ABCDE-FGHJK-LMNPQ ", "a-brand-new-password", "1.1.1.4", recovery, " Owner@Example.org ");
+  assert.equal(result.email, "owner@example.org");
+  const { ownerEmail } = await import("../src/lib/ticketing/owner-recovery");
+  assert.equal(await ownerEmail(), "owner@example.org");
   assert.equal(await ownerPasswordOk("a-brand-new-password"), true);
   assert.equal(await ownerPasswordOk("the-old-owner-password"), false);
   assert.notEqual(await ownerSessionVersion(), oldSession?.kind === "owner" ? oldSession.ov : -1);

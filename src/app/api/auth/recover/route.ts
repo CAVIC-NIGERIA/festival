@@ -9,12 +9,22 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const data = z
-      .object({ code: z.string().min(1).max(200), password: z.string().max(256) })
+      .object({
+        code: z.string().min(1).max(200),
+        password: z.string().max(256),
+        email: z.string().max(200).optional(),
+      })
       .parse(await readJson(request, 2000));
     const ip =
       request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-    const { email, version } = await recoverOwner(data.code, data.password, ip);
-    (await cookies()).set("cavic_session", makeSession(undefined, version), {
+    const { email, version } = await recoverOwner(
+      data.code,
+      data.password,
+      ip,
+      undefined,
+      data.email,
+    );
+    (await cookies()).set("cavic_session", makeSession(undefined, version, email), {
       httpOnly: true,
       secure: new URL(appUrl()).protocol === "https:",
       sameSite: "lax",

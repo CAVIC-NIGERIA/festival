@@ -19,10 +19,13 @@ export async function currentUser(): Promise<User | undefined> {
   const session = readSession((await cookies()).get("cavic_session")?.value);
   if (!session) return undefined;
   if (session.kind === "owner") {
-    const row = await db()
-      .prepare("SELECT value FROM settings WHERE key='owner_session_version'")
-      .get();
-    if (Number(row?.value || 0) !== session.ov) return undefined;
+    const rows = (await db()
+      .prepare("SELECT key,value FROM settings WHERE key IN ('owner_session_version','owner_email')")
+      .all()) as unknown as { key: string; value: string }[];
+    const value = (key: string) => rows.find((r) => r.key === key)?.value;
+    const email = (value("owner_email") || process.env.ADMIN_EMAIL || "").toLowerCase();
+    if (!email || session.email.toLowerCase() !== email) return undefined;
+    if (Number(value("owner_session_version") || 0) !== session.ov) return undefined;
     return { id: "owner", email: session.email, name: "Festival owner", role: "admin" };
   }
   const row = (await db()
